@@ -27,6 +27,21 @@ const PRIX = [
   ['OFFRE_DUREE_SECONDES', "Validité d'une offre de chauffeur", 30, 600, 'secondes', 'Temps laissé au client pour répondre'],
 ];
 
+/** Recherche des chauffeurs : [clé, libellé, min, max, unité, défaut] */
+const RECHERCHE = [
+  ['RECHERCHE_RAYON_DEPART_KM', 'Rayon de départ', 1, 20, 'km', '2'],
+  ['RECHERCHE_PAS_KM', 'Élargissement à chaque palier', 1, 20, 'km', '2'],
+  ['RECHERCHE_PALIER_SECONDES', "Durée d'un palier", 10, 300, 'secondes', '30'],
+  ['RECHERCHE_EXPIRATION_MINUTES', 'Expiration de la demande', 1, 60, 'minutes', '5'],
+];
+const RAYONS_MAX = [
+  ['RECHERCHE_RAYON_MAX_COURSE_KM', '🚗 Courses (voiture, taxi, moto-taxi)'],
+  ['RECHERCHE_RAYON_MAX_LIVRAISON_KM', '📦 Livraisons (moto)'],
+  ['RECHERCHE_RAYON_MAX_CARGO_KM', '🚚 Cargo (3 roues, fourgonnette, camion)'],
+];
+/** « TAMBACOUNDA:25, KEDOUGOU:30 » valide ? (région, puis 1 à 100 km) */
+const rayonsRegionsValides = s => !s || s.split(/[,;]+/).every(p => !p.trim() || /^\s*[A-Za-zÀ-ÿ' -]+\s*[:=]\s*\d{1,3}\s*(km)?\s*$/i.test(p));
+
 const APPS = [
   { id: 'CLIENT', icone: '📱', nom: 'App client' },
   { id: 'CHAUFFEUR', icone: '🚖', nom: 'App chauffeur' },
@@ -89,6 +104,16 @@ export default function ControleApp({ mode = 'apps' }) {
       if (!Number.isInteger(n) || n < min || n > max) {
         toast(`${nom} : entre ${min} et ${max}`, 'warning'); return;
       }
+    }
+    for (const [cle, nom, min, max] of [...RECHERCHE, ...RAYONS_MAX.map(([c, n]) => [c, `Rayon maximal ${n}`, 1, 100])]) {
+      if (form[cle] === undefined || form[cle] === '') continue;
+      const n = Number(form[cle]);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        toast(`${nom} : entre ${min} et ${max}`, 'warning'); return;
+      }
+    }
+    if (!rayonsRegionsValides(form.RECHERCHE_RAYON_REGIONS)) {
+      toast('Rayon par région : « REGION:km », séparés par des virgules (ex. TAMBACOUNDA:25)', 'warning'); return;
     }
     for (const [cle, nom, min, max] of SESSIONS) {
       const n = Number(form[cle]);
@@ -341,6 +366,78 @@ export default function ControleApp({ mode = 'apps' }) {
               <span className="nd-cell-sub">secondes</span>
             </div>
             <small className="nd-cell-sub">De 0 à 300 · 0 = pas de compte à rebours (la demande reste jusqu'à ce que le chauffeur l'accepte ou l'ignore)</small>
+          </div>
+        </div>
+      </div>
+
+      <div className="nd-card" style={{ marginTop: 16 }}>
+        <div className="nd-card-header"><span className="nd-card-title">📡 Recherche des chauffeurs</span></div>
+        <div className="nd-card-body">
+          <small className="nd-cell-sub" style={{ display: 'block', marginBottom: 12 }}>
+            Une demande est d'abord montrée aux chauffeurs proches du client, puis la zone s'élargit à chaque palier
+            jusqu'au rayon maximal. Seuls les chauffeurs dans la zone voient la demande et reçoivent l'alerte.
+            Sans chauffeur à l'expiration, le client est invité à augmenter son prix.
+          </small>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            {RECHERCHE.map(([cle, nom, min, max, unite, defaut]) => (
+              <div key={cle} className="nd-form-group">
+                <label>{nom}</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input className="nd-input" type="number" min={min} max={max} style={{ maxWidth: 110 }} placeholder={defaut}
+                    value={form[cle] ?? ''} onChange={e => set(cle, e.target.value.trim())} />
+                  <span className="nd-cell-sub">{unite}</span>
+                </div>
+                <small className="nd-cell-sub">De {min} à {max} · {defaut} par défaut</small>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontWeight: 600, margin: '16px 0 8px' }}>Rayon maximal par service</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            {RAYONS_MAX.map(([cle, nom]) => {
+              const n = k => Number(form[k]) || Number(RECHERCHE.find(r => r[0] === k)?.[5]);
+              const depart = n('RECHERCHE_RAYON_DEPART_KM'), pas = n('RECHERCHE_PAS_KM');
+              const palier = n('RECHERCHE_PALIER_SECONDES'), expiration = n('RECHERCHE_EXPIRATION_MINUTES');
+              const max = Number(form[cle]) || 10;
+              const paliers = max > depart ? Math.ceil((max - depart) / pas) : 0;
+              const secondes = paliers * palier;
+              const trop = secondes > expiration * 60;
+              const etapes = [];
+              for (let r = Math.min(depart, max); etapes.length < 8; r = Math.min(r + pas, max)) {
+                etapes.push(r);
+                if (r >= max) break;
+              }
+              const suite = etapes.join(' → ') + (etapes[etapes.length - 1] < max ? ` → … ${max}` : '');
+              return (
+                <div key={cle} className="nd-form-group">
+                  <label>{nom}</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input className="nd-input" type="number" min={1} max={100} style={{ maxWidth: 110 }} placeholder="10"
+                      value={form[cle] ?? ''} onChange={e => set(cle, e.target.value.trim())} />
+                    <span className="nd-cell-sub">km</span>
+                  </div>
+                  <small className="nd-cell-sub">
+                    {suite} km · atteint en {secondes < 60 ? `${secondes} s` : `${Math.floor(secondes / 60)} min${secondes % 60 ? ` ${secondes % 60} s` : ''}`}
+                  </small>
+                  {trop && (
+                    <small style={{ display: 'block', color: '#d97706' }}>
+                      ⚠️ Plus long que l'expiration ({expiration} min) : la demande expirera avant d'atteindre {max} km.
+                    </small>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="nd-form-group" style={{ marginTop: 12 }}>
+            <label>Rayon maximal par région (facultatif)</label>
+            <input className="nd-input" placeholder="ex. TAMBACOUNDA:25, KEDOUGOU:30"
+              value={form.RECHERCHE_RAYON_REGIONS ?? ''} onChange={e => set('RECHERCHE_RAYON_REGIONS', e.target.value)} />
+            <small className="nd-cell-sub">
+              Pour les régions où les chauffeurs sont loin les uns des autres (ou un rayon plus petit dans les zones denses).
+              Dans une région listée, ce rayon remplace celui des services. Vide = rayons des services partout.
+            </small>
+            {!rayonsRegionsValides(form.RECHERCHE_RAYON_REGIONS) && (
+              <small style={{ display: 'block', color: '#dc2626' }}>Format attendu : REGION:km, séparés par des virgules</small>
+            )}
           </div>
         </div>
       </div>
