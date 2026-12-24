@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Package, Phone, RefreshCw, XCircle, CheckCircle2, MessageSquare } from 'lucide-react';
 import { apiEnvoisColis, Audit, fmtDT } from '../services/api';
-import { Spinner } from '../components/ui';
+import { Spinner, usePagination } from '../components/ui';
+import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
 
 /**
@@ -24,6 +25,13 @@ const FILTRES = [
   ['ARRETES', 'Refusés / annulés', e => e.statut === 'REFUSE' || e.statut === 'ANNULE'],
   ['TOUS', 'Tous', () => true],
 ];
+
+/** Tri, période et export */
+const DATES = [['CREATION', 'Demande', e => e.creeLe], ['DEPART', 'Départ du trajet', e => e.dateHeureDepart]];
+const TRIS = [['PRIX', 'Prix le plus élevé', (a, b) => (b.prix || 0) - (a.prix || 0)]];
+const CSV = { nom: 'envois-colis', colonnes: [['ID', e => e.id], ['Description', e => e.description], ['Taille', e => e.taille], ['Départ', e => e.lieuDepart],
+  ['Destination', e => e.lieuDestination], ['Expéditeur', e => e.expediteurNom], ['Tél. expéditeur', e => e.expediteurTelephone], ['Destinataire', e => e.nomDestinataire],
+  ['Tél. destinataire', e => e.telephoneDestinataire], ['Chauffeur', e => e.nomChauffeur], ['Prix (F)', e => e.prix], ['Statut', e => e.statut], ['Demandé le', e => fmtDT(e.creeLe)]] };
 
 const joli = t => (t || '').replace(/(\d{2})(\d{3})(\d{2})(\d{2})/, '$1 $2 $3 $4');
 const fcfa = n => `${Number(n || 0).toLocaleString('fr-FR')} F`;
@@ -72,6 +80,8 @@ export default function EnvoisColis() {
     .filter(e => !q || [e.description, e.lieuDepart, e.lieuDestination, e.nomChauffeur, e.expediteurNom, e.nomDestinataire,
       e.expediteurTelephone, e.telephoneDestinataire, e.telephoneChauffeur, `#${e.id}`]
       .some(v => (v || '').toString().toLowerCase().includes(q)));
+  const { lignes: tries, barre: barreTri } = useTriPeriode(liste, { cle: `colis-${filtre}`, dates: DATES, tris: TRIS, csv: CSV, futur: true });
+  const { visibles, barre: barrePages } = usePagination(tries);
   const montantRemis = tous.filter(e => e.statut === 'REMIS').reduce((s, e) => s + (e.prix || 0), 0);
 
   return (
@@ -105,7 +115,8 @@ export default function EnvoisColis() {
           value={recherche} onChange={e => setRecherche(e.target.value)} />
       </div>
 
-      {envois === null ? <Spinner center /> : liste.length === 0 ? (
+      {barreTri}
+      {envois === null ? <Spinner center /> : tries.length === 0 ? (
         <div className="nd-card"><div className="nd-card-body" style={{ textAlign: 'center', padding: 40 }}>
           <CheckCircle2 size={40} color="var(--nd-green)" />
           <p className="nd-cell-sub">{q ? 'Aucun envoi ne correspond à la recherche' : 'Aucun envoi dans cette rubrique'}</p>
@@ -117,7 +128,7 @@ export default function EnvoisColis() {
               <th>Envoi</th><th>Trajet</th><th>Expéditeur</th><th>Destinataire</th><th>Statut</th><th style={{ textAlign: 'right' }}>Actions</th>
             </tr></thead>
             <tbody>
-              {liste.map(e => {
+              {visibles.map(e => {
                 const [cls, label] = STATUTS[e.statut] || ['badge-secondary', e.statut];
                 return (
                   <tr key={e.id}>
@@ -154,6 +165,7 @@ export default function EnvoisColis() {
               })}
             </tbody>
           </table>
+          {barrePages}
         </div></div>
       )}
     </div>

@@ -3,7 +3,14 @@ import { apiUsers, apiFiche, fmtDate, fmtDT, Audit } from '../services/api';
 import FicheUtilisateur, { BadgeInactivite, ilYa, joursInactif } from '../components/FicheUtilisateur';
 import { Avatar, Modal, EmptyRow, LoadingRow, usePagination } from '../components/ui';
 import useAuChargement from '../hooks/useAuChargement';
+import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
+
+/** Tri et période : date d'inscription ou dernière connexion */
+const DATES = [['INSCRIPTION', 'Inscription', c => c.dateInscription], ['CONNEXION', 'Dernière connexion', c => c.derniereConnexion]];
+const TRIS = [['NOM', 'Nom (A → Z)', (a, b) => (a.name || '').localeCompare(b.name || '', 'fr')]];
+const CSV = { nom: 'clients', colonnes: [['ID', c => c.id], ['Nom', c => c.name], ['Téléphone', c => c.telephone], ['Email', c => c.email],
+  ['Compte', c => (c.compteActif === false ? 'Suspendu' : 'Actif')], ['Inscrit le', c => fmtDT(c.dateInscription)], ['Dernière connexion', c => fmtDT(c.derniereConnexion)]] };
 
 export default function Clients() {
   const toast = useToast();
@@ -41,7 +48,8 @@ export default function Clients() {
     return (!q || (c.name||'').toLowerCase().includes(q) || (c.telephone||'').includes(q) || (c.email||'').toLowerCase().includes(q)) && filtreActivite(c);
   });
   // 50 lignes par page à l'écran ; la recherche et les filtres portent sur toute la liste
-  const { visibles: lignesPage, barre: barrePages } = usePagination(filtered);
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: 'clients', dates: DATES, tris: TRIS, csv: CSV });
+  const { visibles: lignesPage, barre: barrePages } = usePagination(tries);
 
   const openModal = (item=null) => {
     setEditId(item?.id||null); setErr('');
@@ -104,7 +112,7 @@ export default function Clients() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Gestion des Clients</h1>
-          <p>{loading?'Chargement...':`${filtered.length} / ${all.length} client(s)${suspendus ? ` · ${suspendus} suspendu(s)` : ''}`}</p>
+          <p>{loading?'Chargement...':`${tries.length} / ${all.length} client(s)${suspendus ? ` · ${suspendus} suspendu(s)` : ''}`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box">
@@ -122,13 +130,14 @@ export default function Clients() {
         </div>
       </div>
 
+      {barreTri}
       <div className="nd-card">
         <div className="nd-card-body-p0">
           <div className="nd-table-wrap">
             <table className="nd-table">
               <thead><tr><th>#ID</th><th>Client</th><th>Téléphone</th><th>Email</th><th>Compte</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
               <tbody>
-                {loading ? <LoadingRow cols={8}/> : !filtered.length ? <EmptyRow cols={8} msg="Aucun client trouvé"/> :
+                {loading ? <LoadingRow cols={8}/> : !tries.length ? <EmptyRow cols={8} msg="Aucun client trouvé"/> :
                   lignesPage.map(c => (
                     <tr key={c.id} style={{opacity: c.compteActif === false ? .6 : 1}}>
                       <td className="nd-table-id">#{c.id}</td>

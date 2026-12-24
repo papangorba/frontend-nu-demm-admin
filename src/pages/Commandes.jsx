@@ -2,10 +2,18 @@ import { useState } from 'react';
 import { apiCommandes, fmtDT, Audit } from '../services/api';
 import { StatusBadge, MiniCard, Modal, EmptyRow, LoadingRow, usePagination } from '../components/ui';
 import useAuChargement from '../hooks/useAuChargement';
+import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
 
 const STATUSES = ['PROGRAMMEE','EN_ATTENTE','ACCEPTEE','EN_COURS','TERMINEE','ANNULEE','EXPIREE'];
 const SERVICES = ['VOITURE_COURSE','MOTO_2_ROUES','MOTO_3_ROUES','FOURGONNETTE','TAXI_BOKKO','CAMION','DELIVERY'];
+
+/** Tri et période : date de la demande ou date prévue (course programmée) */
+const DATES = [['CREATION', 'Demande', c => c.createdAt], ['PREVUE', 'Date prévue', c => c.dateProgrammee]];
+const TRIS = [['PRIX', 'Prix le plus élevé', (a, b) => (b.price || 0) - (a.price || 0)]];
+const CSV = { nom: 'courses', colonnes: [['ID', c => c.id], ['Départ', c => c.depart], ['Destination', c => c.destination], ['Client', c => c.clientId],
+  ['Chauffeur', c => c.chauffeurId], ['Prix (F)', c => c.price], ['Service', c => c.serviceType], ['Statut', c => c.status],
+  ['Demandée le', c => fmtDT(c.createdAt)], ['Prévue le', c => (c.dateProgrammee ? fmtDT(c.dateProgrammee) : '')]] };
 
 export default function Commandes() {
   const toast = useToast();
@@ -32,7 +40,8 @@ export default function Commandes() {
     return mQ && mS && mSv;
   });
   // 50 lignes par page à l'écran ; la recherche et les filtres portent sur toute la liste
-  const { visibles: lignesPage, barre: barrePages } = usePagination(filtered);
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: 'commandes', dates: DATES, tris: TRIS, csv: CSV, futur: true });
+  const { visibles: lignesPage, barre: barrePages } = usePagination(tries);
 
   const changeStatus = async (id, status) => {
     try {
@@ -71,7 +80,7 @@ export default function Commandes() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Gestion des Commandes</h1>
-          <p>{loading?'Chargement...':`${filtered.length} / ${all.length} commande(s)`}</p>
+          <p>{loading?'Chargement...':`${tries.length} / ${all.length} commande(s)`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box">
@@ -98,13 +107,14 @@ export default function Commandes() {
         <MiniCard color="var(--nd-text-dim)" value={counts.ann}   label="Annulées" />
       </div>
 
+      {barreTri}
       <div className="nd-card">
         <div className="nd-card-body-p0">
           <div className="nd-table-wrap">
             <table className="nd-table">
               <thead><tr><th>#</th><th>Départ</th><th>Destination</th><th>Client</th><th>Prix</th><th>Service</th><th>Statut</th><th>Date</th><th>Actions</th></tr></thead>
               <tbody>
-                {loading ? <LoadingRow cols={9}/> : !filtered.length ? <EmptyRow cols={9} msg="Aucune commande"/> :
+                {loading ? <LoadingRow cols={9}/> : !tries.length ? <EmptyRow cols={9} msg="Aucune commande"/> :
                   lignesPage.map(c => (
                     <tr key={c.id}>
                       <td className="nd-table-id">#{c.id}</td>

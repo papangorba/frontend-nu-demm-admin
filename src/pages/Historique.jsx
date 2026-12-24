@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { apiHistorique, apiTrajets, apiReservations, apiUsers, fmtDate, fmtDT, Auth, Audit } from '../services/api';
 import { StatusBadge, Modal, EmptyRow, LoadingRow, MiniCard, usePagination } from '../components/ui';
 import useAuChargement from '../hooks/useAuChargement';
+import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
 
 /**
@@ -59,6 +60,28 @@ const BadgePaiement = ({ s }) => {
   return <span className={`nd-badge ${c}`}>{l}</span>;
 };
 
+// ─── Tri, période, export ───
+const DATES_TRAJET = [['DEPART', 'Départ', t => t.dateHeureDepart]];
+const TRIS_TRAJET = [['RESAS', 'Le plus de réservations', (a, b) => (b.reservations || 0) - (a.reservations || 0)],
+  ['PRIX', 'Prix par place le plus élevé', (a, b) => (b.prixParPlace || 0) - (a.prixParPlace || 0)]];
+const CSV_TRAJET = { nom: 'trajets', colonnes: [['ID', t => t.id], ['Rubrique', t => t.categorie], ['Chauffeur', t => t.nomChauffeur], ['Téléphone', t => t.telephone],
+  ['Entreprise', t => t.entreprise], ['Départ', t => t.lieuDepart], ['Destination', t => t.lieuDestination], ['Date de départ', t => fmtDT(t.dateHeureDepart)],
+  ['Immatriculation', t => t.vehicule?.numeroImmatriculation], ['Places', t => t.nombrePlacesTotal], ['Places vendues', t => t.placesVendues],
+  ['Réservations', t => t.reservations], ['Prix/place (F)', t => t.prixParPlace], ['Montant réservations (F)', t => t.montantReservations], ['Statut', t => t.statut]] };
+const DATES_RESA = [['DEPART', 'Départ', r => r.dateHeureDepart], ['RESERVATION', 'Réservation', r => r.dateReservation]];
+const TRIS_RESA = [['MONTANT', 'Montant le plus élevé', (a, b) => (b.montantTotal || 0) - (a.montantTotal || 0)],
+  ['CLIENT', 'Client (A → Z)', (a, b) => (a.nomClient || '').localeCompare(b.nomClient || '', 'fr')]];
+const CSV_RESA = { nom: 'reservations', colonnes: [['ID', r => r.id], ['Billet', r => r.codeBillet], ['Rubrique', r => r.categorie], ['Client', r => r.nomClient],
+  ['Téléphone', r => r.telephoneClient], ['Départ', r => r.lieuDepart], ['Destination', r => r.lieuDestination], ['Date de départ', r => fmtDT(r.dateHeureDepart)],
+  ['Réservé le', r => fmtDT(r.dateReservation)], ['Chauffeur', r => r.nomChauffeur], ['Entreprise', r => r.entreprise], ['Places', r => r.nombrePlaces],
+  ['Montant (F)', r => r.montantTotal], ['Payé (F)', r => r.montantPaye], ['Paiement', r => r.paiementStatut], ['Statut', r => r.statut], ['Embarqué', r => (r.embarque ? 'oui' : '')]] };
+const DATES_VEH = [['CREATION', 'Enregistrement', v => v.creeLe]];
+const TRIS_VEH = [['PLAQUE', 'Immatriculation (A → Z)', (a, b) => (a.numeroImmatriculation || '').localeCompare(b.numeroImmatriculation || '')],
+  ['MARQUE', 'Marque (A → Z)', (a, b) => (a.marque || '').localeCompare(b.marque || '', 'fr')]];
+const CSV_VEH = { nom: 'vehicules', colonnes: [['ID', v => v.id], ['Type', v => v.type], ['Marque', v => v.marque], ['Modèle', v => v.modele],
+  ['Immatriculation', v => v.numeroImmatriculation], ['Couleur', v => v.couleur], ['Année', v => v.anneeFabrication], ['Places', v => v.nombrePlaces],
+  ['Propriétaire', v => v.proprietaire?.nom], ['Téléphone', v => v.proprietaire?.telephone], ['Entreprise', v => v.entreprise], ['Enregistré le', v => fmtDT(v.creeLe)]] };
+
 // ─── TRAJETS ────────────────────────────────────────────────────
 export function Trajets() {
   const toast = useToast();
@@ -91,8 +114,10 @@ export function Trajets() {
     : p === 'PASSES' ? t.passe && !arrete(t)
     : arrete(t);
   const filtered = all.filter(t => dansPeriode(t) && (!categorie || t.categorie === categorie) && (!masques || !t.visibleApp) && contient(q, t.id, t.lieuDepart, t.lieuDestination, t.nomChauffeur, t.telephone, t.entreprise, t.vehicule?.numeroImmatriculation));
-  // Trajets à venir : le plus proche d'abord ; historique : le plus récent d'abord
-  const tries = periode === 'A_VENIR' ? [...filtered].sort((a, b) => String(a.dateHeureDepart).localeCompare(String(b.dateHeureDepart))) : filtered;
+  // Trajets à venir : le plus proche d'abord ; historique : le plus récent d'abord (choix gardé par onglet)
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: `trajets-${periode}`, dates: DATES_TRAJET, tris: TRIS_TRAJET,
+    csv: CSV_TRAJET, futur: periode !== 'PASSES', triDefaut: periode === 'A_VENIR' ? 'ANCIEN' : 'RECENT',
+    libelleRecent: 'Départ le plus tard d\'abord', libelleAncien: 'Départ le plus tôt d\'abord' });
   const { visibles, barre } = usePagination(tries);
   const compte = k => all.filter(t => dansPeriode(t, k) && (!categorie || t.categorie === categorie)).length;
   // Trajets à venir que les clients ne voient pas (abonnement expiré, complet…)
@@ -133,7 +158,7 @@ export function Trajets() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Trajets</h1>
-          <p>{loading ? 'Chargement...' : `${filtered.length} / ${all.length} trajet(s), passés compris`}</p>
+          <p>{loading ? 'Chargement...' : `${tries.length} / ${all.length} trajet(s), passés compris`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box"><span>🔍</span><input placeholder="Ville, chauffeur, entreprise, plaque..." value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -145,6 +170,7 @@ export function Trajets() {
         ['A_VENIR', `À venir (${compte('A_VENIR')})`], ['PASSES', `Historique (${compte('PASSES')})`],
         ['ANNULES', `Annulés (${compte('ANNULES')})`], ['TOUS', `Tous (${all.filter(t => !categorie || t.categorie === categorie).length})`]]} />
       <FiltreCategorie valeur={categorie} onChange={setCategorie} lignes={all.filter(t => dansPeriode(t))} />
+      {barreTri}
       {periode === 'A_VENIR' && caches > 0 && (
         <div className="nd-alert nd-alert-warn" style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span>⚠ <b>{caches}</b> trajet(s) à venir ne sont pas visibles par les clients (abonnement expiré, complet…).</span>
@@ -155,7 +181,7 @@ export function Trajets() {
         <table className="nd-table">
           <thead><tr><th>#</th><th>Dans l'app</th><th>Chauffeur / entreprise</th><th>Trajet</th><th>Départ</th><th>Véhicule</th><th>Places</th><th>Réservations</th><th>Prix/place</th><th>Statut</th><th>Actions</th></tr></thead>
           <tbody>
-            {loading ? <LoadingRow cols={11} /> : !filtered.length ? <EmptyRow cols={11} msg="Aucun trajet" /> :
+            {loading ? <LoadingRow cols={11} /> : !tries.length ? <EmptyRow cols={11} msg="Aucun trajet" /> :
               visibles.map(t => (
                 <tr key={t.id}>
                   <td className="nd-table-id">#{t.id}</td>
@@ -234,7 +260,9 @@ export function Reservations() {
   const dans = (r, k) => k === 'TOUTES' ? true : k === 'ANNULEES' ? annulee(r) : k === 'A_VENIR' ? !annulee(r) && !r.passe : !annulee(r) && r.passe;
   const q = search.trim().toLowerCase();
   const filtered = all.filter(r => dans(r, onglet) && (!categorie || r.categorie === categorie) && contient(q, r.id, r.codeBillet, r.nomClient, r.telephoneClient, r.clientId, r.lieuDepart, r.lieuDestination, r.nomChauffeur, r.entreprise));
-  const { visibles, barre } = usePagination(filtered);
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: `reservations-${onglet}`, dates: DATES_RESA, tris: TRIS_RESA,
+    csv: CSV_RESA, futur: onglet !== 'PASSEES', triDefaut: onglet === 'A_VENIR' ? 'ANCIEN' : 'RECENT' });
+  const { visibles, barre } = usePagination(tries);
   const nb = k => all.filter(r => dans(r, k) && (!categorie || r.categorie === categorie)).length;
   const actives = all.filter(r => !annulee(r) && (!categorie || r.categorie === categorie));
   const encaisse = actives.filter(r => r.paiementStatut === 'PAYE').reduce((s, r) => s + (r.montantPaye || 0), 0);
@@ -250,7 +278,7 @@ export function Reservations() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Réservations</h1>
-          <p>{loading ? 'Chargement...' : `${filtered.length} / ${all.length} réservation(s), historique compris`}</p>
+          <p>{loading ? 'Chargement...' : `${tries.length} / ${all.length} réservation(s), historique compris`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box"><span>🔍</span><input placeholder="Billet, client, téléphone, ville..." value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -267,11 +295,12 @@ export function Reservations() {
         ['A_VENIR', `À venir (${nb('A_VENIR')})`], ['PASSEES', `Historique (${nb('PASSEES')})`],
         ['ANNULEES', `Annulées (${nb('ANNULEES')})`], ['TOUTES', `Toutes (${nb('TOUTES')})`]]} />
       <FiltreCategorie valeur={categorie} onChange={setCategorie} lignes={all.filter(r => dans(r, onglet))} />
+      {barreTri}
       <div className="nd-card"><div className="nd-card-body-p0"><div className="nd-table-wrap">
         <table className="nd-table">
           <thead><tr><th>#</th><th>Rubrique</th><th>Billet</th><th>Client</th><th>Trajet</th><th>Départ</th><th>Chauffeur</th><th>Places</th><th>Montant</th><th>Paiement</th><th>Statut</th><th></th></tr></thead>
           <tbody>
-            {loading ? <LoadingRow cols={12} /> : !filtered.length ? <EmptyRow cols={12} msg="Aucune réservation" /> :
+            {loading ? <LoadingRow cols={12} /> : !tries.length ? <EmptyRow cols={12} msg="Aucune réservation" /> :
               visibles.map(r => (
                 <tr key={r.id}>
                   <td className="nd-table-id">#{r.id}</td>
@@ -322,7 +351,8 @@ export function Vehicules() {
   const q = search.trim().toLowerCase();
   const filtered = all.filter(v => (filtre === 'TOUS' || (filtre === 'SANS' ? !v.proprietaire && !v.entreprise : filtre === 'ENTREPRISE' ? !!v.entreprise : !!v.proprietaire && !v.entreprise))
     && contient(q, v.id, v.type, v.marque, v.modele, v.numeroImmatriculation, v.couleur, v.proprietaire?.nom, v.proprietaire?.telephone, v.proprietaire?.id, v.entreprise));
-  const { visibles, barre } = usePagination(filtered);
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: 'vehicules', dates: DATES_VEH, tris: TRIS_VEH, csv: CSV_VEH });
+  const { visibles, barre } = usePagination(tries);
   const nb = f => all.filter(v => f === 'SANS' ? !v.proprietaire && !v.entreprise : f === 'ENTREPRISE' ? !!v.entreprise : !!v.proprietaire && !v.entreprise).length;
 
   const ouvrirAssoc = async v => {
@@ -347,7 +377,7 @@ export function Vehicules() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Véhicules</h1>
-          <p>{loading ? 'Chargement...' : `${filtered.length} / ${all.length} véhicule(s)`}</p>
+          <p>{loading ? 'Chargement...' : `${tries.length} / ${all.length} véhicule(s)`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box"><span>🔍</span><input placeholder="Plaque, marque, propriétaire, téléphone..." value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -357,11 +387,12 @@ export function Vehicules() {
       <Onglets valeur={filtre} onChange={setFiltre} options={[
         ['TOUS', `Tous (${all.length})`], ['CHAUFFEUR', `Chauffeurs indépendants (${nb('CHAUFFEUR')})`],
         ['ENTREPRISE', `Entreprises (${nb('ENTREPRISE')})`], ['SANS', `Sans propriétaire (${nb('SANS')})`]]} />
+      {barreTri}
       <div className="nd-card"><div className="nd-card-body-p0"><div className="nd-table-wrap">
         <table className="nd-table">
           <thead><tr><th>#</th><th>Type</th><th>Marque / modèle</th><th>Immatriculation</th><th>Couleur · année</th><th>Propriétaire</th><th>Enregistré le</th><th></th></tr></thead>
           <tbody>
-            {loading ? <LoadingRow cols={8} /> : !filtered.length ? <EmptyRow cols={8} msg="Aucun véhicule" /> :
+            {loading ? <LoadingRow cols={8} /> : !tries.length ? <EmptyRow cols={8} msg="Aucun véhicule" /> :
               visibles.map(v => (
                 <tr key={v.id}>
                   <td className="nd-table-id">#{v.id}</td>

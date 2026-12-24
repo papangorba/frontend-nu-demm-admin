@@ -5,9 +5,10 @@ import {
 } from '../services/api';
 import {
   StatusBadge, RoleBadge, Avatar, MiniCard, Modal,
-  EmptyRow, LoadingRow, DetailRow
+  EmptyRow, LoadingRow, DetailRow, usePagination
 } from '../components/ui';
 import useAuChargement from '../hooks/useAuChargement';
+import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
 import StatsLivraisons from '../components/StatsLivraisons';
 
@@ -48,6 +49,12 @@ const BadgeService = ({ l }) => serviceLivraison(l)==='CARGO'
   : <span className="nd-badge" style={{background:'rgba(247,144,9,.12)',color:'#B54708'}}>📦 Livraison</span>;
 
 // ─── LIVRAISONS ──────────────────────────────────────────────────
+/** Livraisons : tri, période et export */
+const DATES_LIV = [['CREATION', 'Demande', l => l.createdAt]];
+const TRIS_LIV = [['PRIX', 'Prix le plus élevé', (a, b) => (b.prix || 0) - (a.prix || 0)]];
+const CSV_LIV = { nom: 'livraisons', colonnes: [['ID', l => l.id], ['Service', l => serviceLivraison(l)], ['Véhicule', l => l.vehiculeType], ['Départ', l => l.departAdresse],
+  ['Destination', l => l.destination], ['Client', l => l.clientId], ['Livreur', l => l.chauffeurId], ['Prix (F)', l => l.prix], ['Statut', l => l.status], ['Demandée le', l => fmtDT(l.createdAt)]] };
+
 export function Livraisons() {
   const toast = useToast();
   const [all, setAll] = useState([]);
@@ -73,6 +80,9 @@ export function Livraisons() {
     const mV = !filterService || serviceLivraison(l)===filterService;
     return mQ && mS && mV;
   });
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: 'livraisons', dates: DATES_LIV, tris: TRIS_LIV, csv: CSV_LIV });
+  // 50 lignes par page à l'écran ; la recherche, les filtres et le tri portent sur toute la liste
+  const { visibles: lignesPage, barre: barrePages } = usePagination(tries);
 
   const counts = {
     total:all.length, att:all.filter(l=>l.status==='EN_ATTENTE').length,
@@ -102,7 +112,7 @@ export function Livraisons() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Gestion des Livraisons</h1>
-          <p>{loading?'Chargement...':`${filtered.length} / ${all.length} livraison(s)`}</p>
+          <p>{loading?'Chargement...':`${tries.length} / ${all.length} livraison(s)`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box"><span>🔍</span><input placeholder="Rechercher..." value={search} onChange={e=>setSearch(e.target.value)}/></div>
@@ -127,12 +137,13 @@ export function Livraisons() {
         <MiniCard color="var(--nd-green)"   value={counts.livrees} label="Livrées"/>
         <MiniCard color="var(--nd-text-dim)"value={counts.ann}   label="Annulées"/>
       </div>
+      {barreTri}
       <div className="nd-card"><div className="nd-card-body-p0"><div className="nd-table-wrap">
         <table className="nd-table">
           <thead><tr><th>#</th><th>Service</th><th>Départ</th><th>Destination</th><th>Colis</th><th>Client</th><th>Statut</th><th>Créé le</th><th>Actions</th></tr></thead>
           <tbody>
-            {loading ? <LoadingRow cols={9}/> : !filtered.length ? <EmptyRow cols={9} msg="Aucune livraison"/> :
-              filtered.map(l => (
+            {loading ? <LoadingRow cols={9}/> : !tries.length ? <EmptyRow cols={9} msg="Aucune livraison"/> :
+              lignesPage.map(l => (
                 <tr key={l.id}>
                   <td className="nd-table-id">#{l.id}</td>
                   <td><BadgeService l={l}/></td>
@@ -154,6 +165,7 @@ export function Livraisons() {
             }
           </tbody>
         </table>
+        {barrePages}
       </div></div></div>
       <Modal open={!!detailItem} title={`Détail Livraison #${detailItem?.id}`} onClose={()=>setDetailItem(null)}>
         {detailItem && [

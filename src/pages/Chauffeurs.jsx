@@ -5,10 +5,19 @@ import { apiUsers, apiFiche, apiHistorique, serviceIcon, serviceDuVehicule, cate
 import FicheUtilisateur, { BadgeInactivite, ilYa, joursInactif } from '../components/FicheUtilisateur';
 import { Avatar, MiniCard, Modal, EmptyRow, LoadingRow, usePagination } from '../components/ui';
 import useAuChargement from '../hooks/useAuChargement';
+import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
 
 const TYPES = ['VOITURE_COURSE','MOTO_TAXI','TAXI_BOKKO','MOTO_2_ROUES','MOTO_3_ROUES','FOURGONNETTE','CAMION'];
 const LABELS = { VOITURE_COURSE:'🚗 Voiture Course',MOTO_TAXI:'🛵 Moto-taxi (Jakarta)',MOTO_2_ROUES:'🏍 Moto 2 roues',MOTO_3_ROUES:'🛺 Moto 3 roues',FOURGONNETTE:'🚐 Fourgonnette',TAXI_BOKKO:'🚕 Taxi Bokko',CAMION:'🚚 Camion' };
+
+/** Tri et période : date d'inscription ou dernière connexion */
+const DATES = [['INSCRIPTION', 'Inscription', c => c.dateInscription], ['CONNEXION', 'Dernière connexion', c => c.derniereConnexion]];
+const TRIS = [['NOM', 'Nom (A → Z)', (a, b) => (a.name || '').localeCompare(b.name || '', 'fr')],
+  ['NOTE', 'Meilleure note', (a, b) => (b.noteMoyenne || 0) - (a.noteMoyenne || 0)]];
+const CSV = { nom: 'chauffeurs', colonnes: [['ID', c => c.id], ['Nom', c => c.name], ['Téléphone', c => c.telephone], ['Email', c => c.email],
+  ['Service', c => c.service], ['Véhicule', c => [c.vehicule?.marque, c.vehicule?.modele].filter(Boolean).join(' ')], ['Immatriculation', c => c.vehicule?.numeroImmatriculation],
+  ['Compte', c => (c.compteActif === false ? 'Suspendu' : 'Actif')], ['Inscrit le', c => fmtDT(c.dateInscription)], ['Dernière connexion', c => fmtDT(c.derniereConnexion)]] };
 
 export default function Chauffeurs() {
   const toast = useToast();
@@ -69,7 +78,8 @@ export default function Chauffeurs() {
     return mQ && mT && filtreActivite(c);
   });
   // 50 lignes par page à l'écran ; la recherche et les filtres portent sur toute la liste
-  const { visibles: lignesPage, barre: barrePages } = usePagination(filtered);
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: 'chauffeurs', dates: DATES, tris: TRIS, csv: CSV });
+  const { visibles: lignesPage, barre: barrePages } = usePagination(tries);
 
   const openModal = (item=null) => {
     setEditId(item?.id||null);
@@ -156,7 +166,7 @@ export default function Chauffeurs() {
       <div className="nd-page-header">
         <div className="nd-page-header-left">
           <h1>Gestion des Chauffeurs</h1>
-          <p>{loading?'Chargement...':`${filtered.length} / ${all.length} chauffeur(s)`}</p>
+          <p>{loading?'Chargement...':`${tries.length} / ${all.length} chauffeur(s)`}</p>
         </div>
         <div className="nd-page-header-actions">
           <div className="nd-search-box">
@@ -196,13 +206,14 @@ export default function Chauffeurs() {
         </div>
       )}
 
+      {barreTri}
       <div className="nd-card">
         <div className="nd-card-body-p0">
           <div className="nd-table-wrap">
             <table className="nd-table">
               <thead><tr><th>#ID</th><th>Chauffeur</th><th>Téléphone</th><th>Type Service</th><th>Véhicule</th><th>N° Permis</th><th>Exp. Permis</th><th>Compte</th><th>Inscrit le</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
               <tbody>
-                {loading ? <LoadingRow cols={11}/> : !filtered.length ? <EmptyRow cols={11} msg="Aucun chauffeur trouvé"/> :
+                {loading ? <LoadingRow cols={11}/> : !tries.length ? <EmptyRow cols={11} msg="Aucun chauffeur trouvé"/> :
                   lignesPage.map(c => (
                     <tr key={c.id} style={{opacity: c.compteActif === false ? .6 : 1}}>
                       <td className="nd-table-id">#{c.id}</td>
