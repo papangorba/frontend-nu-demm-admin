@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, ShieldCheck, Zap, Activity, MapPinned, Bell } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ShieldCheck, Zap, Activity, MapPinned, Bell, Smartphone } from 'lucide-react';
 import { apiAuth, setBaseUrl, getBaseUrl } from '../services/api';
 import { useAuth, useToast } from '../context/AppContext';
 
@@ -51,6 +51,26 @@ export default function LoginPage() {
   const { login } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
+  // Double vérification : { jeton, telephone, delai } après le bon mot de passe
+  const [etapeCode, setEtapeCode] = useState(null);
+  const [code, setCode] = useState('');
+  const [attente, setAttente] = useState(0);
+  useEffect(() => {
+    if (attente <= 0) return undefined;
+    const id = setTimeout(() => setAttente(a => a - 1), 1000);
+    return () => clearTimeout(id);
+  }, [attente]);
+
+  const entrer = res => {
+    const token = res.token || res.accessToken || res.jwt;
+    const user = res.user || res.admin || { email: form.email, role: res.role || 'ADMIN', name: res.name || form.email,
+      // Entreprise de transport (SaaS) : son nom s'affiche dans l'en-tête
+      ...(res.flotteId ? { flotteId: res.flotteId, flotteNom: res.flotteNom } : {}) };
+    if (!token) throw new Error('Token non reçu du serveur');
+    login(token, user);
+    toast('Connexion réussie ! Bienvenue 👋', 'success');
+    nav(user.role === 'GESTIONNAIRE_FLOTTE' ? '/mon-entreprise' : '/');
+  };
 
   const submit = async e => {
     e.preventDefault();
@@ -58,19 +78,44 @@ export default function LoginPage() {
     try {
       const res = await apiAuth.login(form);
       if (!res) throw new Error('Pas de réponse du serveur. Réessayez (le serveur Render peut mettre ~1 min à démarrer).');
-      const token = res.token || res.accessToken || res.jwt;
-      const user = res.user || res.admin || { email: form.email, role: res.role || 'ADMIN', name: res.name || form.email,
-        // Entreprise de transport (SaaS) : son nom s'affiche dans l'en-tête
-        ...(res.flotteId ? { flotteId: res.flotteId, flotteNom: res.flotteNom } : {}) };
-      if (!token) throw new Error('Token non reçu du serveur');
-      login(token, user);
-      toast('Connexion réussie ! Bienvenue 👋', 'success');
-      nav(user.role === 'GESTIONNAIRE_FLOTTE' ? '/mon-entreprise' : '/');
+      if (res.etape === 'CODE') {
+        setEtapeCode({ jeton: res.jeton, telephone: res.telephone });
+        setCode(''); setAttente(res.delaiSecondes || 60);
+        return;
+      }
+      entrer(res);
     } catch (e) {
       setErr(e.message);
       toast(e.message, 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const validerCode = async e => {
+    e.preventDefault();
+    setErr(''); setLoading(true);
+    try {
+      const res = await apiAuth.code({ jeton: etapeCode.jeton, code });
+      if (!res) throw new Error('Pas de réponse du serveur.');
+      entrer(res);
+    } catch (e) {
+      setErr(e.message);
+      if (/reconnectez-vous/i.test(e.message)) { setEtapeCode(null); setForm(f => ({ ...f, password: '' })); }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const renvoyer = async () => {
+    setErr('');
+    try {
+      const res = await apiAuth.renvoyer(etapeCode.jeton);
+      if (res?.jeton) setEtapeCode({ jeton: res.jeton, telephone: res.telephone });
+      setAttente(res?.delaiSecondes || 60);
+      toast('Nouveau code envoyé', 'success');
+    } catch (e) {
+      setErr(e.message);
     }
   };
 
@@ -108,10 +153,42 @@ export default function LoginPage() {
             ESPACE ADMIN
             <Zap size={16} className="lg-badge-eclair" />
           </div>
-          <h2 className="lg-titre">Connectez-vous</h2>
+          <h2 className="lg-titre">{etapeCode ? 'Code de vérification' : 'Connectez-vous'}</h2>
           <div className="lg-trait" />
-          <p className="lg-texte">Entrez votre email et votre mot de passe administrateur</p>
+          <p className="lg-texte">
+            {etapeCode ? `Un code à 6 chiffres a été envoyé par SMS au ${etapeCode.telephone}.`
+              : 'Entrez votre email et votre mot de passe administrateur'}
+          </p>
 
+          {etapeCode ? (
+            <form onSubmit={validerCode} className="lg-form">
+              <label className="lg-champ">
+                <span className="lg-champ-label">Code reçu par SMS</span>
+                <span className="lg-champ-boite">
+                  <Smartphone size={18} />
+                  <input inputMode="numeric" autoComplete="one-time-code" required autoFocus maxLength={6}
+                    placeholder="••••••" aria-label="Code reçu par SMS" style={{ letterSpacing: 6, fontSize: 18 }}
+                    value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+                </span>
+              </label>
+              {err && (
+                <div className="nd-alert nd-alert-danger">
+                  <span>⚠</span> {err}
+                </div>
+              )}
+              <button type="submit" className="lg-bouton" disabled={loading || code.length !== 6}>
+                {loading ? <><div className="nd-spinner-sm" /> Vérification...</> : 'Valider'}
+              </button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13 }}>
+                <button type="button" className="lg-backend-lien" onClick={() => { setEtapeCode(null); setErr(''); setForm(f => ({ ...f, password: '' })); }}>
+                  ← Retour
+                </button>
+                <button type="button" className="lg-backend-lien" disabled={attente > 0} onClick={renvoyer}>
+                  {attente > 0 ? `Renvoyer le code (${attente} s)` : 'Renvoyer le code'}
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={submit} className="lg-form">
             <label className="lg-champ">
               <span className="lg-champ-label">Email administrateur</span>
@@ -149,6 +226,7 @@ export default function LoginPage() {
               {loading ? <><div className="nd-spinner-sm" /> Connexion...</> : 'Se connecter'}
             </button>
           </form>
+          )}
 
           <div className="lg-atouts">
             <div><span><Activity size={18} /></span>Supervision en direct</div>

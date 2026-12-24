@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiControle, Audit, Auth } from '../services/api';
 import FermerSessions from '../components/FermerSessions';
 import CompteurSms from '../components/CompteurSms';
+import DoubleVerifAdmins from '../components/DoubleVerifAdmins';
 import { Spinner } from '../components/ui';
 import { useToast } from '../context/AppContext';
 
@@ -305,6 +306,8 @@ export default function ControleApp({ mode = 'apps' }) {
           </div>
         </div>
       </div>
+
+      {['SUPER_ADMIN', 'ADMIN'].includes(Auth.role()) && <DoubleVerifAdmins form={form} set={set} />}
 
       {Auth.role() === 'SUPER_ADMIN' && <FermerSessions />}
 

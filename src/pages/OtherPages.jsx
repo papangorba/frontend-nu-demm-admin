@@ -10,6 +10,7 @@ import {
 import useAuChargement from '../hooks/useAuChargement';
 import { useTriPeriode } from '../components/TriPeriode';
 import { useToast } from '../context/AppContext';
+import { telephoneValide } from '../components/DoubleVerifAdmins';
 import StatsLivraisons from '../components/StatsLivraisons';
 
 /** Photos du colis (commande, retrait, remise), chargées avec le jeton de l'admin */
@@ -282,7 +283,8 @@ export function Admins() {
   const [all, setAll] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
-  const [form, setForm] = useState({ name:'',email:'',password:'',role:'ADMIN' });
+  const [form, setForm] = useState({ name:'',email:'',password:'',telephone:'',role:'ADMIN' });
+  const gere = a => Auth.role()==='SUPER_ADMIN' || (Auth.role()==='ADMIN' && a.role!=='SUPER_ADMIN');
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
 
@@ -300,7 +302,18 @@ export function Admins() {
     catch(e) { toast(e.message,'error'); }
   };
 
+  /** Numéro du compte : reçoit le code SMS de la double vérification */
+  const changerTelephone = async a => {
+    const saisi = window.prompt(`Téléphone de ${a.name||a.email} (reçoit le code SMS de connexion) :`, a.telephone || '');
+    if (saisi == null) return;
+    const t = saisi.replace(/\D/g, '').replace(/^221(?=\d{9}$)/, '');
+    if (!telephoneValide(t)) { toast('Numéro invalide : 9 chiffres, mobile sénégalais (ex. 77 123 45 67)', 'warning'); return; }
+    try { await apiUsers.update(a.id, { telephone: t }); toast('Téléphone enregistré', 'success'); load(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+
   const submit = async () => {
+    if (form.telephone && !telephoneValide(form.telephone)) { setErr('Téléphone invalide : 9 chiffres, mobile sénégalais'); return; }
     setErr(''); setSubmitting(true);
     try {
       await apiUsers.registerAdmin(form);
@@ -321,23 +334,30 @@ export function Admins() {
         </div>
         <div className="nd-page-header-actions">
           <button className="nd-btn nd-btn-outline" onClick={load}>↺</button>
-          <button className="nd-btn nd-btn-primary" onClick={()=>{setErr('');setForm({name:'',email:'',password:'',role:'ADMIN'});setModal(true);}}>+ Nouvel Admin</button>
+          <button className="nd-btn nd-btn-primary" onClick={()=>{setErr('');setForm({name:'',email:'',password:'',telephone:'',role:'ADMIN'});setModal(true);}}>+ Nouvel Admin</button>
         </div>
       </div>
       <div className="nd-card"><div className="nd-card-body-p0"><div className="nd-table-wrap">
         <table className="nd-table">
-          <thead><tr><th>#</th><th>Admin</th><th>Email</th><th>Rôle</th><th>Inscrit le</th><th>Actions</th></tr></thead>
+          <thead><tr><th>#</th><th>Admin</th><th>Email</th><th>Téléphone</th><th>Rôle</th><th>Inscrit le</th><th>Actions</th></tr></thead>
           <tbody>
-            {loading?<LoadingRow cols={6}/>:!all.length?<EmptyRow cols={6} msg="Aucun admin"/>:
+            {loading?<LoadingRow cols={7}/>:!all.length?<EmptyRow cols={7} msg="Aucun admin"/>:
               all.map(a=>(
                 <tr key={a.id}>
                   <td className="nd-table-id">#{a.id}</td>
                   <td><div className="nd-cell-user"><Avatar name={a.name||a.email||'A'} size={32}/><div className="nd-cell-name">{a.name||a.email||'—'}</div></div></td>
                   <td><small>{a.email||'—'}</small></td>
+                  <td style={{whiteSpace:'nowrap'}}>
+                    <small style={{color: telephoneValide(a.telephone) ? undefined : 'var(--nd-text-dim)'}}>
+                      {telephoneValide(a.telephone) ? a.telephone : 'Aucun numéro valide'}
+                    </small>
+                    {gere(a) && <button className="nd-btn-icon" title="Modifier le téléphone" aria-label={`Téléphone de ${a.name||a.email}`}
+                      onClick={()=>changerTelephone(a)}>✏️</button>}
+                  </td>
                   <td><RoleBadge role={a.role}/></td>
                   <td><small className="nd-cell-sub">{fmtDate(a.dateInscription||a.createdAt)}</small></td>
                   <td style={{whiteSpace:'nowrap'}}>
-                    {a.email !== Auth.user()?.email && (Auth.role()==='SUPER_ADMIN' || (Auth.role()==='ADMIN' && a.role!=='SUPER_ADMIN')) && (
+                    {a.email !== Auth.user()?.email && gere(a) && (
                       <button className="nd-btn-icon" title="Déconnecter (ferme ses sessions)" aria-label={`Déconnecter ${a.name||a.email}`}
                         onClick={()=>deconnecterCompte(a.name||a.email, toast, a.id)}>🚪</button>
                     )}
@@ -358,6 +378,7 @@ export function Admins() {
         {inp('name',{placeholder:'Nom complet *'})}
         {inp('email',{type:'email',placeholder:'Email *'})}
         {inp('password',{type:'password',placeholder:'Mot de passe *'})}
+        {inp('telephone',{inputMode:'numeric',placeholder:'Téléphone (reçoit le code SMS de connexion)'})}
         <select className="nd-input nd-select" value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value}))}>
           {['ADMIN','ADMIN1','ADMIN2','MODERATEUR','FINANCE','SUPPORT','MARKETING','AUDITEUR','SUPER_ADMIN'].map(r=><option key={r} value={r}>{ROLE_MAP[r]?.label || r}</option>)}
         </select>
@@ -385,6 +406,13 @@ const ACTIONS_JOURNAL = {
   CREATION: ['Création', 'var(--nd-blue)'],
   MODIFICATION: ['Modification', 'var(--nd-amber)'],
   SUPPRESSION: ['Suppression', 'var(--nd-primary)'],
+  CODE_ENVOYE: ['Code SMS envoyé', 'var(--nd-teal)'],
+  CODE_REFUSE: ['Code SMS refusé', 'var(--nd-amber)'],
+  CODE_NON_ENVOYE: ['Code SMS non envoyé', 'var(--nd-primary)'],
+  CONNEXION_SANS_CODE: ['Connexion sans code SMS', 'var(--nd-amber)'],
+  SESSION_PROLONGEE: ['Session prolongée', 'var(--nd-green)'],
+  SESSION_FERMEE: ['Compte déconnecté', 'var(--nd-primary)'],
+  SESSIONS_FERMEES: ['Sessions fermées (tout un profil)', 'var(--nd-primary)'],
 };
 const libelleAction = a => ACTIONS_JOURNAL[a]?.[0] || (a || '—').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
 const couleurAction = a => ACTIONS_JOURNAL[a]?.[1] || 'var(--nd-teal)';

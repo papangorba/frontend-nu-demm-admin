@@ -153,6 +153,9 @@ const del    = url      => http('DELETE', url);
 // ─── Services ─────────────────────────────────────────────────
 export const apiAuth = {
   login: d => post(EP.ADMIN_LOGIN, d),
+  /** Double vérification : code SMS reçu, avec le jeton provisoire donné à la 1re étape */
+  code:     d => post(EP.ADMIN_LOGIN + '/code', d),
+  renvoyer: jeton => post(EP.ADMIN_LOGIN + '/renvoyer', { jeton }),
 };
 
 export const apiUsers = {
