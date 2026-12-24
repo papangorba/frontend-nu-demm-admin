@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Phone, MapPin, Car, FileText, BarChart3, Clock, Bell, BellOff, Building2, AlertTriangle, CheckCircle2, XCircle, Eye, Users, Star, ShieldAlert } from 'lucide-react';
-import { apiFiche, apiControle, Audit, fmtDT, fmtDate, apiIdentite, Auth } from '../services/api';
+import { apiFiche, apiControle, Audit, fmtDT, fmtDate, apiIdentite, Auth, deconnecterCompte } from '../services/api';
 import { Avatar, Modal, Spinner } from './ui';
 import { useToast } from '../context/AppContext';
 
@@ -122,6 +122,10 @@ export default function FicheUtilisateur({ userId, onClose, onOuvrirAutre }) {
                 </div>
               </div>
               <a className="nd-btn nd-btn-outline nd-btn-sm" href={`tel:+221${f.identite.telephone}`}><Phone size={14} /> {f.identite.telephone}</a>
+              {['SUPER_ADMIN', 'ADMIN'].includes(Auth.role()) && (
+                <button className="nd-btn nd-btn-outline nd-btn-sm" title="Ferme ses sessions sur tous ses appareils (il devra se reconnecter)"
+                  onClick={() => deconnecterCompte(f.identite.name || f.identite.telephone, toast, f.identite.id)}>🚪 Déconnecter</button>
+              )}
             </div>
 
             <div className="nd-grid-2">

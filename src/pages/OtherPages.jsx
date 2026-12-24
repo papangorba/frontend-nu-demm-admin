@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   apiLivraisons,
-  apiNotifs, apiUsers, apiJournal, fmtDate, fmtDT, Audit, Auth, ROLE_MAP
+  apiNotifs, apiUsers, apiJournal, deconnecterCompte, fmtDate, fmtDT, Audit, Auth, ROLE_MAP
 } from '../services/api';
 import {
   StatusBadge, RoleBadge, Avatar, MiniCard, Modal,
@@ -336,7 +336,11 @@ export function Admins() {
                   <td><small>{a.email||'—'}</small></td>
                   <td><RoleBadge role={a.role}/></td>
                   <td><small className="nd-cell-sub">{fmtDate(a.dateInscription||a.createdAt)}</small></td>
-                  <td>
+                  <td style={{whiteSpace:'nowrap'}}>
+                    {a.email !== Auth.user()?.email && (Auth.role()==='SUPER_ADMIN' || (Auth.role()==='ADMIN' && a.role!=='SUPER_ADMIN')) && (
+                      <button className="nd-btn-icon" title="Déconnecter (ferme ses sessions)" aria-label={`Déconnecter ${a.name||a.email}`}
+                        onClick={()=>deconnecterCompte(a.name||a.email, toast, a.id)}>🚪</button>
+                    )}
                     {a.id !== Auth.user()?.id && (
                       <button className="nd-btn-icon danger" onClick={()=>del(a.id)}>🗑</button>
                     )}

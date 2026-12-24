@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { apiControle, Audit } from '../services/api';
+import { apiControle, Audit, Auth } from '../services/api';
+import FermerSessions from '../components/FermerSessions';
 import { Spinner } from '../components/ui';
 import { useToast } from '../context/AppContext';
 
@@ -295,6 +296,8 @@ export default function ControleApp({ mode = 'apps' }) {
           </div>
         </div>
       </div>
+
+      {Auth.role() === 'SUPER_ADMIN' && <FermerSessions />}
 
       </>}
 

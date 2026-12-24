@@ -528,8 +528,24 @@ export const Audit = {
 localStorage.removeItem('nd2_audit'); // ancien journal gardé dans le navigateur (remplacé par le serveur)
 
 export const apiSession = {
-  prolonger: () => post('/api/admin/session/prolonger', {}),
+  prolonger:   () => post('/api/admin/session/prolonger', {}),
+  fermetures:  () => get('/api/admin/session/fermetures'),
+  fermer:      profil => post('/api/admin/session/fermer', { profil }),
+  fermerCompte: id => post(`/api/admin/session/utilisateur/${id}/fermer`, {}),
 };
+
+/** Ferme les sessions d'un compte après confirmation ; true si c'est fait */
+export async function deconnecterCompte(nom, toast, id) {
+  if (!window.confirm(`Déconnecter ${nom} de tous ses appareils ?\n\nIl devra se reconnecter (le compte n'est pas suspendu).`)) return false;
+  try {
+    await apiSession.fermerCompte(id);
+    toast(`${nom} est déconnecté`, 'success');
+    return true;
+  } catch (e) {
+    toast(e.message, 'error');
+    return false;
+  }
+}
 
 export const apiJournal = {
   liste: (jours = 30, source = '') => get(`/api/admin/journal?jours=${jours}${source ? `&source=${source}` : ''}`),
