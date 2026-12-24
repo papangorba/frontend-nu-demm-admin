@@ -42,9 +42,16 @@ export default function MonEntreprise() {
           Votre abonnement est terminé depuis le {fmtDate(e.abonnementJusquau)}. Vos trajets ne sont plus proposés aux clients
           et vous ne pouvez plus modifier votre flotte : renouvelez-le ci-dessous en ligne, ou auprès de l'équipe Ñu Demm.
         </div>
+      ) : e.enGrace ? (
+        <div className="ent-alerte ent-alerte-forte"><AlertTriangle size={18} />
+          Votre abonnement est terminé depuis le {fmtDate(e.abonnementJusquau)}. Vous pouvez encore travailler jusqu'au {fmtDate(e.finEffective)} :
+          renouvelez-le avant, en ligne ci-dessous ou auprès de l'équipe Ñu Demm, pour que vos trajets restent proposés.
+        </div>
       ) : e.aRenouveler ? (
         <div className="ent-alerte"><AlertTriangle size={18} />
-          Votre abonnement se termine dans {e.joursRestants} jour(s), le {fmtDate(e.abonnementJusquau)}. Pensez à le renouveler auprès de l'équipe Ñu Demm.
+          {e.joursRestants === 0 ? `C'est le dernier jour de votre abonnement (${fmtDate(e.abonnementJusquau)}).`
+            : `Votre abonnement se termine dans ${e.joursRestants} jour${e.joursRestants > 1 ? 's' : ''}, le ${fmtDate(e.abonnementJusquau)}.`}
+          {' '}Pensez à le renouveler, en ligne ci-dessous ou auprès de l'équipe Ñu Demm.
         </div>
       ) : null}
 

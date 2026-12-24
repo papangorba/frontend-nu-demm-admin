@@ -39,7 +39,7 @@ export default function Profil() {
     <div className="fade-in">
       <div className="nd-page-header"><div className="nd-page-header-left">
         <h1>Mon entreprise</h1>
-        <p>Pour modifier vos informations ou votre formule, contactez l'équipe Ñu Demm.</p>
+        <p>Pour modifier vos informations ou votre formule, contactez l'équipe Ñu Demm. Votre abonnement se renouvelle depuis le tableau de bord « Mon entreprise ».</p>
       </div></div>
 
       <div className="nd-grid-2">

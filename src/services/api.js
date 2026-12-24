@@ -363,11 +363,18 @@ export const apiEntreprises = {
   chauffeurs:      id        => get(`/api/admin/flottes/${id}/chauffeurs`),
   tableauDeBord:   id        => get(`/api/admin/flottes/${id}/tableau-de-bord`),
   modifierFormule: (code, d) => put(`/api/admin/formules/${code}`, d),
+  /** Essai, grâce, rappels au gérant, alerte, remises (clés ABONNEMENT_*) */
+  reglages:        ()        => get('/api/admin/abonnements/reglages'),
+  modifierReglages: d        => put('/api/admin/abonnements/reglages', d),
+  /** Envoie tout de suite le SMS de fin d'abonnement au gérant */
+  rappel:          id        => post(`/api/admin/flottes/${id}/rappel`),
 };
 
 /** Espace du gérant d'une entreprise (ne voit que la sienne). */
 export const apiMonEntreprise = {
   moyensPaiement:    ()        => get('/api/public/paiements/moyens'),
+  /** Durées proposées et leur prix (remises comprises) + paiement en ligne ouvert ou non */
+  offres:            ()        => get('/api/flotte/abonnement/offres'),
   payerAbonnement:   (mois, moyen) => post('/api/flotte/abonnement/paiement', { mois, moyen }),
   statutPaiement:    ref       => get(`/api/flotte/abonnement/paiement/${ref}`),
   moi:               ()        => get('/api/flotte/moi'),

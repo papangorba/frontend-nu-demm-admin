@@ -8,6 +8,7 @@ import { apiMonEntreprise, money } from '../services/api';
  */
 export default function PayerAbonnement({ prixMensuel, onPaye }) {
   const [moyens, setMoyens] = useState(null);
+  const [offres, setOffres] = useState([]);
   const [mois, setMois] = useState(1);
   const [moyen, setMoyen] = useState('');
   const [etat, setEtat] = useState(''); // '' | attente | paye | erreur
@@ -15,11 +16,18 @@ export default function PayerAbonnement({ prixMensuel, onPaye }) {
   const suivi = useRef(null);
 
   useEffect(() => {
-    apiMonEntreprise.moyensPaiement().then(m => {
+    // Durées et prix calculés par le serveur (remises 6 / 12 mois comprises) ; sinon prix mensuel × mois
+    apiMonEntreprise.offres().then(o => {
+      const m = o.paiement || {};
+      const l = m.actif ? m.moyens : [];
+      setOffres(o.offres || []);
+      setMoyens({ liste: l, simulation: m.simulation });
+      if (l.length) setMoyen(l[0]);
+    }).catch(() => apiMonEntreprise.moyensPaiement().then(m => {
       const l = m.actif ? m.moyens : [];
       setMoyens({ liste: l, simulation: m.simulation });
       if (l.length) setMoyen(l[0]);
-    }).catch(() => setMoyens({ liste: [] }));
+    }).catch(() => setMoyens({ liste: [] })));
     return () => clearInterval(suivi.current);
   }, []);
 
@@ -51,7 +59,9 @@ export default function PayerAbonnement({ prixMensuel, onPaye }) {
       ) : (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <select className="nd-input nd-select" style={{ width: 'auto' }} value={mois} onChange={e => setMois(Number(e.target.value))}>
-            {[1, 2, 3, 6, 12].map(m => <option key={m} value={m}>{m} mois{prixMensuel ? ` · ${money(prixMensuel * m)}` : ''}</option>)}
+            {offres.length > 0
+              ? offres.map(o => <option key={o.mois} value={o.mois}>{o.mois} mois · {money(o.montant)}{o.remise > 0 ? ` (−${o.remise} %)` : ''}</option>)
+              : [1, 3, 6, 12].map(m => <option key={m} value={m}>{m} mois{prixMensuel ? ` · ${money(prixMensuel * m)}` : ''}</option>)}
           </select>
           {moyens.liste.length > 1 && (
             <select className="nd-input nd-select" style={{ width: 'auto' }} value={moyen} onChange={e => setMoyen(e.target.value)}>

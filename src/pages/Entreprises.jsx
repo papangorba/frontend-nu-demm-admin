@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bus, Plus, KeyRound, Copy, CheckCircle2, AlertTriangle, PauseCircle, PlayCircle, Wallet, Pencil, RefreshCw } from 'lucide-react';
+import { Bus, Plus, KeyRound, Copy, CheckCircle2, AlertTriangle, PauseCircle, PlayCircle, Wallet, Pencil, RefreshCw, BellRing, Settings2 } from 'lucide-react';
 import { apiEntreprises, Audit, fmtDate, fmtDT, money } from '../services/api';
 import { Spinner, Modal, MiniCard } from '../components/ui';
 import { Tuile, GraphiqueRecettes, EtatVehicule } from './entreprise/Commun';
@@ -23,6 +23,7 @@ const VIDE = {
 function EtatAbonnement({ e }) {
   if (e.statut === 'SUSPENDUE') return <span className="nd-badge badge-danger">Suspendue</span>;
   if (!e.abonnementValide) return <span className="nd-badge badge-danger">Abonnement expiré</span>;
+  if (e.enGrace) return <span className="nd-badge badge-warn">Grâce jusqu'au {fmtDate(e.finEffective)}</span>;
   if (e.aRenouveler) return <span className="nd-badge badge-warn">Expire dans {e.joursRestants} j</span>;
   return <span className="nd-badge badge-success">Active · {e.joursRestants} j</span>;
 }
@@ -34,6 +35,76 @@ function Champ({ label, children, aide }) {
       {children}
       {aide && <small className="nd-cell-sub">{aide}</small>}
     </div>
+  );
+}
+
+/** Prix de [mois] mois avec la remise réglée (même calcul que le serveur). */
+function prixAvecRemise(prixMensuel, mois, r) {
+  const remise = !r ? 0 : mois >= 12 ? Number(r.ABONNEMENT_REMISE_12_MOIS || 0) : mois >= 6 ? Number(r.ABONNEMENT_REMISE_6_MOIS || 0) : 0;
+  return Math.round(prixMensuel * mois * (100 - remise) / 100);
+}
+
+const CHAMPS_REGLAGES = [
+  ['ABONNEMENT_JOURS_ESSAI', "Jours d'essai gratuit", 'Proposés à la création d’une entreprise (0 à 90).', 0, 90],
+  ['ABONNEMENT_JOURS_GRACE', 'Jours de grâce', "Après la fin, l'entreprise continue de travailler ce nombre de jours (0 = coupée le lendemain).", 0, 30],
+  ['ABONNEMENT_ALERTE_JOURS', 'Alerte « à renouveler »', 'Jours avant la fin où l’entreprise apparaît à renouveler (cloche, liste, gérant).', 1, 60],
+  ['ABONNEMENT_REMISE_6_MOIS', 'Remise à partir de 6 mois (%)', '0 = aucune remise.', 0, 50],
+  ['ABONNEMENT_REMISE_12_MOIS', 'Remise à partir de 12 mois (%)', '0 = aucune remise.', 0, 50],
+];
+
+/** Réglages communs à tous les abonnements : essai, grâce, rappels, alerte, remises. */
+function ReglagesAbonnements({ reglages, onEnregistre }) {
+  const toast = useToast();
+  const [v, setV] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (reglages) setV({ ...reglages }); }, [reglages]);
+  if (!v) return null;
+  const change = (k, x) => setV({ ...v, [k]: x });
+  const modifie = Object.keys(v).some(k => k.startsWith('ABONNEMENT_') && String(v[k]) !== String(reglages[k]));
+
+  const enregistrer = async () => {
+    for (const [k, l, , min, max] of CHAMPS_REGLAGES) {
+      const n = Number(v[k]);
+      if (!Number.isInteger(n) || n < min || n > max) { toast(`${l} : entre ${min} et ${max}`, 'error'); return; }
+    }
+    setBusy(true);
+    try {
+      const d = {};
+      Object.keys(v).filter(k => k.startsWith('ABONNEMENT_')).forEach(k => { d[k] = String(v[k]); });
+      const r = await apiEntreprises.modifierReglages(d);
+      Audit.log('ABONNEMENTS_REGLAGES', `essai ${r.ABONNEMENT_JOURS_ESSAI} j, grâce ${r.ABONNEMENT_JOURS_GRACE} j, rappels ${r.ABONNEMENT_RAPPELS_JOURS || 'aucun'}`);
+      toast('Réglages des abonnements enregistrés', 'success');
+      onEnregistre(r);
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="nd-card" style={{ marginBottom: 16 }}><div className="nd-card-body">
+      <h3 className="ee-h3"><Settings2 size={16} /> Réglages des abonnements</h3>
+      <p className="nd-cell-sub" style={{ marginTop: 0 }}>S'appliquent à toutes les entreprises. Les prix se règlent formule par formule, plus bas.</p>
+      <div className="nd-form-row">
+        {CHAMPS_REGLAGES.map(([k, l, aide, min, max]) => (
+          <Champ key={k} label={l} aide={aide}>
+            <input className="nd-input" type="number" min={min} max={max} value={v[k] ?? ''} onChange={e => change(k, e.target.value)} />
+          </Champ>
+        ))}
+        <Champ label="Rappels au gérant (jours avant la fin)" aide="Ex. 7,3,1 — vide = aucun rappel avant ; le dernier jour et la coupure sont toujours signalés.">
+          <input className="nd-input" value={v.ABONNEMENT_RAPPELS_JOURS ?? ''} onChange={e => change('ABONNEMENT_RAPPELS_JOURS', e.target.value)} placeholder="7,3,1" />
+        </Champ>
+      </div>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+        <input type="checkbox" checked={String(v.ABONNEMENT_RAPPEL_SMS) === 'true'}
+          onChange={e => change('ABONNEMENT_RAPPEL_SMS', String(e.target.checked))} />
+        Envoyer les rappels par SMS au téléphone de l'entreprise (sinon : bannière dans son espace seulement)
+      </label>
+      {!reglages.smsConfigures && String(v.ABONNEMENT_RAPPEL_SMS) === 'true' && (
+        <div className="ent-alerte" style={{ marginTop: 10 }}><AlertTriangle size={16} /> Les SMS ne sont pas configurés sur le serveur : seule la bannière préviendra le gérant.</div>
+      )}
+      <div style={{ marginTop: 12 }}>
+        <button className="nd-btn nd-btn-primary" disabled={busy || !modifie} onClick={enregistrer}>Enregistrer les réglages</button>
+      </div>
+    </div></div>
   );
 }
 
@@ -82,6 +153,7 @@ export default function Entreprises() {
   const [activite, setActivite] = useState(null);   // modules en commun : tableau de bord, véhicules, chauffeurs
   const [paiement, setPaiement] = useState(null);     // formulaire de paiement
   const [formuleEdit, setFormuleEdit] = useState(null);
+  const [reglages, setReglages] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const charger = async () => {
@@ -89,7 +161,9 @@ export default function Entreprises() {
       const [l, i, f] = await Promise.all([apiEntreprises.liste(), apiEntreprises.indicateurs(), apiEntreprises.formules()]);
       setListe(l || []); setInd(i); setFormules(f || []);
     } catch (e) { toast(e.message, 'error'); setListe(x => x || []); }
+    try { setReglages(await apiEntreprises.reglages()); } catch { /* réglages indisponibles : valeurs d'origine */ }
   };
+  const alerteJours = reglages?.ABONNEMENT_ALERTE_JOURS || 7;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { charger(); }, []);
 
@@ -157,6 +231,18 @@ export default function Entreprises() {
     finally { setBusy(false); }
   };
 
+  const envoyerRappel = async () => {
+    if (!window.confirm(`Envoyer maintenant le SMS de fin d'abonnement au ${detail.telephone} (« ${detail.nom} ») ?`)) return;
+    setBusy(true);
+    try {
+      const r = await apiEntreprises.rappel(detail.id);
+      Audit.log('ABONNEMENT_RAPPEL', `${detail.nom} — ${r.resultat}`);
+      toast(r.resultat, r.resultat.includes('SMS envoyé') ? 'success' : 'warning');
+      await rafraichirDetail(detail.id);
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  };
+
   const nouveauMdp = async () => {
     if (!window.confirm(`Générer un nouveau mot de passe pour le gérant de « ${detail.nom} » ? L'ancien ne marchera plus.`)) return;
     try {
@@ -194,6 +280,7 @@ export default function Entreprises() {
 
   const champ = (obj, set, cle) => ({ value: obj[cle] ?? '', onChange: ev => set({ ...obj, [cle]: ev.target.value }) });
   const prixFormule = paiement && detail ? (formules.find(f => f.code === detail.formule)?.prixMensuel || 0) : 0;
+  const prixPaiement = paiement ? prixAvecRemise(prixFormule, Number(paiement.mois), reglages) : 0;
 
   return (
     <div className="fade-in">
@@ -204,13 +291,13 @@ export default function Entreprises() {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="nd-btn nd-btn-ghost" onClick={charger}><RefreshCw size={15} /> Actualiser</button>
-          <button className="nd-btn nd-btn-primary" onClick={() => setCreation({ ...VIDE })}><Plus size={15} /> Nouvelle entreprise</button>
+          <button className="nd-btn nd-btn-primary" onClick={() => setCreation({ ...VIDE, joursEssai: String(reglages?.ABONNEMENT_JOURS_ESSAI ?? VIDE.joursEssai) })}><Plus size={15} /> Nouvelle entreprise</button>
         </div>
       </div>
 
       <div className="ent-kpis">
         <MiniCard color="var(--nd-green)" value={ind?.actives} label="Actives" />
-        <MiniCard color="var(--nd-amber)" value={ind?.aRenouveler} label="À renouveler (≤ 7 j)" />
+        <MiniCard color="var(--nd-amber)" value={ind?.aRenouveler} label={`À renouveler (≤ ${alerteJours} j)`} />
         <MiniCard color="var(--nd-red)" value={ind?.suspendues} label="Suspendues" />
         <MiniCard color="var(--nd-primary)" value={ind ? money(ind.encaisseMois) : null} label="Encaissé ce mois" />
       </div>
@@ -221,7 +308,8 @@ export default function Entreprises() {
         ))}
       </div>
 
-      {onglet === 'FORMULES' ? (
+      {onglet === 'FORMULES' ? (<>
+        {reglages && <ReglagesAbonnements reglages={reglages} onEnregistre={r => { setReglages(r); apiEntreprises.indicateurs().then(setInd).catch(() => {}); }} />}
         <div className="ent-formules">
           {formules.map(f => (
             <div key={f.code} className="nd-card"><div className="nd-card-body">
@@ -230,13 +318,16 @@ export default function Entreprises() {
                 {f.actif === false ? <span className="nd-badge badge-secondary">Masquée</span> : <span className="nd-badge badge-success">Proposée</span>}
               </div>
               <div className="ent-prix">{money(f.prixMensuel)}<small> / mois</small></div>
+              {reglages && (Number(reglages.ABONNEMENT_REMISE_6_MOIS) > 0 || Number(reglages.ABONNEMENT_REMISE_12_MOIS) > 0) && (
+                <div className="nd-cell-sub">6 mois : {money(prixAvecRemise(f.prixMensuel || 0, 6, reglages))} · 12 mois : {money(prixAvecRemise(f.prixMensuel || 0, 12, reglages))}</div>
+              )}
               <div className="nd-cell-sub">{f.maxVehicules ? `Jusqu'à ${f.maxVehicules} véhicules` : 'Véhicules illimités'}</div>
               <p style={{ fontSize: 13, marginTop: 8 }}>{f.description}</p>
               <button className="nd-btn nd-btn-outline nd-btn-sm" onClick={() => setFormuleEdit({ ...f })}><Pencil size={14} /> Modifier</button>
             </div></div>
           ))}
         </div>
-      ) : (
+      </>) : (
         <>
           <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
             {Object.entries(FILTRES).map(([k, l]) => (
@@ -298,7 +389,7 @@ export default function Entreprises() {
                 ))}
               </select>
             </Champ>
-            <Champ label="Jours offerts au départ" aide="Essai gratuit avant le premier paiement (0 = aucun)">
+            <Champ label="Jours offerts au départ" aide="Essai gratuit avant le premier paiement (0 = aucun). Valeur proposée : onglet Formules > Réglages.">
               <input className="nd-input" type="number" min="0" max="365" {...champ(creation, setCreation, 'joursEssai')} />
             </Champ>
           </div>
@@ -322,6 +413,9 @@ export default function Entreprises() {
           <button className={`nd-btn ${detail.statut === 'ACTIVE' ? 'nd-btn-outline' : 'nd-btn-primary'}`} onClick={basculer}>
             {detail.statut === 'ACTIVE' ? <><PauseCircle size={15} /> Suspendre</> : <><PlayCircle size={15} /> Réactiver</>}
           </button>
+          {detail.statut === 'ACTIVE' && detail.abonnementJusquau && (
+            <button className="nd-btn nd-btn-outline" disabled={busy} onClick={envoyerRappel}><BellRing size={15} /> Envoyer un rappel</button>
+          )}
           <button className="nd-btn nd-btn-outline" onClick={nouveauMdp}><KeyRound size={15} /> Nouveau mot de passe</button>
           <button className="nd-btn nd-btn-outline" onClick={() => setEdition({
             nom: detail.nom, ville: detail.ville, telephone: detail.telephone, email: detail.email || '',
@@ -338,9 +432,13 @@ export default function Entreprises() {
           </div>
           {(detail.aRenouveler || !detail.abonnementValide) && detail.statut === 'ACTIVE' && (
             <div className="ent-alerte"><AlertTriangle size={16} />
-              {detail.abonnementValide ? `L'abonnement se termine dans ${detail.joursRestants} jour(s) : pensez à relancer l'entreprise.`
-                : "L'abonnement est terminé : ses trajets ne sont plus proposés aux clients tant qu'il n'est pas renouvelé."}
+              {!detail.abonnementValide ? "L'abonnement est terminé : ses trajets ne sont plus proposés aux clients tant qu'il n'est pas renouvelé."
+                : detail.enGrace ? `L'abonnement est terminé : l'entreprise travaille encore jusqu'au ${fmtDate(detail.finEffective)} (jours de grâce).`
+                  : `L'abonnement se termine dans ${detail.joursRestants} jour(s) : pensez à relancer l'entreprise.`}
             </div>
+          )}
+          {detail.dernierRappelLe && (
+            <p className="nd-cell-sub" style={{ margin: '0 0 10px' }}><BellRing size={13} /> Dernier rappel au gérant le {fmtDT(detail.dernierRappelLe)} : {detail.dernierRappel}</p>
           )}
           <div className="ent-infos">
             <div><span>Formule</span><b>{nomFormule(detail.formule)}</b> {detail.prixMensuel != null && `· ${money(detail.prixMensuel)}/mois`}</div>
@@ -451,8 +549,8 @@ export default function Entreprises() {
               <input className="nd-input" {...champ(paiement, setPaiement, 'reference')} />
             </Champ>
           </div>
-          <Champ label="Montant reçu (F CFA)" aide={`Laissez vide pour le tarif de la formule : ${money(prixFormule * Number(paiement.mois))}`}>
-            <input className="nd-input" type="number" min="0" {...champ(paiement, setPaiement, 'montant')} placeholder={String(prixFormule * Number(paiement.mois))} />
+          <Champ label="Montant reçu (F CFA)" aide={`Laissez vide pour le tarif de la formule : ${money(prixPaiement)}${prixPaiement < prixFormule * Number(paiement.mois) ? ' (remise comprise)' : ''}`}>
+            <input className="nd-input" type="number" min="0" {...champ(paiement, setPaiement, 'montant')} placeholder={String(prixPaiement)} />
           </Champ>
           <p className="nd-cell-sub" style={{ marginTop: 10 }}>
             Les mois s'ajoutent après la fin actuelle de l'abonnement ({fmtDate(detail?.abonnementJusquau)}), ou à partir d'aujourd'hui s'il est déjà terminé.
