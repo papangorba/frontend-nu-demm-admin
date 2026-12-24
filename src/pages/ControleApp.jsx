@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiControle, Audit, Auth } from '../services/api';
 import FermerSessions from '../components/FermerSessions';
+import CompteurSms from '../components/CompteurSms';
 import { Spinner } from '../components/ui';
 import { useToast } from '../context/AppContext';
 
@@ -18,6 +19,14 @@ const SESSIONS = [
   ['SESSION_CLIENT_JOURS', 'des clients', 1, 365, 'jours'],
   ['SESSION_CHAUFFEUR_JOURS', 'des chauffeurs', 1, 365, 'jours'],
   ['SESSION_ADMIN_HEURES', 'de l\'administration', 1, 72, 'heures'],
+];
+/** Règles du code SMS : [clé, libellé, min, max, unité, aide] (valeurs d'origine par défaut) */
+const OTP = [
+  ['OTP_VALIDITE_MINUTES', 'Validité du code', 1, 30, 'minutes', 'Par défaut 5'],
+  ['OTP_DELAI_RENVOI_SECONDES', 'Délai avant un nouveau code', 30, 600, 'secondes', 'Par défaut 60'],
+  ['OTP_MAX_PAR_HEURE', 'Codes par numéro', 1, 20, 'par heure', 'Par défaut 5'],
+  ['OTP_MAX_PAR_IP_HEURE', 'Codes par appareil (adresse IP)', 5, 200, 'par heure', 'Par défaut 20 ; plus haut si beaucoup de clients partagent un même réseau'],
+  ['OTP_MAX_ESSAIS', 'Essais par code', 3, 10, 'essais', 'Par défaut 5'],
 ];
 /** Seuil de l'alerte « compte inactif » (fiches clients / chauffeurs, tableau de bord) */
 const ALERTE = ['ALERTE_INACTIVITE_JOURS', 1, 365];
@@ -106,7 +115,7 @@ export default function ControleApp({ mode = 'apps' }) {
         toast(`${nom} : entre ${min} et ${max}`, 'warning'); return;
       }
     }
-    for (const [cle, nom, min, max] of [...RECHERCHE, ...RAYONS_MAX.map(([c, n]) => [c, `Rayon maximal ${n}`, 1, 100])]) {
+    for (const [cle, nom, min, max] of [...RECHERCHE, ...OTP, ...RAYONS_MAX.map(([c, n]) => [c, `Rayon maximal ${n}`, 1, 100])]) {
       if (form[cle] === undefined || form[cle] === '') continue;
       const n = Number(form[cle]);
       if (!Number.isInteger(n) || n < min || n > max) {
@@ -517,7 +526,8 @@ export default function ControleApp({ mode = 'apps' }) {
         <div className="nd-card-body">
           <small className="nd-cell-sub" style={{ display: 'block', marginBottom: 12 }}>
             Les nouvelles versions des apps envoient un code à 6 chiffres par SMS (Orange, expéditeur « NuDemm ») :
-            valable 5 minutes, 5 essais au plus, un nouvel envoi toutes les 60 secondes au plus.
+            valable {form.OTP_VALIDITE_MINUTES || 5} minute(s), {form.OTP_MAX_ESSAIS || 5} essais au plus, un nouvel envoi
+            toutes les {form.OTP_DELAI_RENVOI_SECONDES || 60} secondes au plus. Règles et compteur des SMS plus bas.
           </small>
           <div className="cp-ligne" style={{ marginBottom: 14 }}>
             <div>
@@ -560,6 +570,29 @@ export default function ControleApp({ mode = 'apps' }) {
               <small className="nd-cell-sub">4 à 8 chiffres, à donner aux relecteurs d'Apple et de Google. Vide = démo désactivée.</small>
             </div>
           </div>
+
+          <div style={{ marginTop: 16 }}>
+            <b>Règles du code</b>
+            <small className="nd-cell-sub" style={{ display: 'block', margin: '2px 0 10px' }}>
+              Limites contre les abus (et la facture de SMS). Plus strict = moins de SMS payés, mais un client qui ne reçoit
+              pas son code attend plus longtemps.
+            </small>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              {OTP.map(([cle, nom, min, max, unite, aide]) => (
+                <div key={cle} className="nd-form-group">
+                  <label>{nom}</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input className="nd-input" type="number" min={min} max={max} style={{ maxWidth: 100 }} aria-label={nom}
+                      value={form[cle] ?? ''} onChange={e => set(cle, e.target.value.trim())} />
+                    <span className="nd-cell-sub">{unite}</span>
+                  </div>
+                  <small className="nd-cell-sub">{aide} · entre {min} et {max}</small>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <CompteurSms />
         </div>
       </div>
 

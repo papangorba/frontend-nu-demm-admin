@@ -547,6 +547,10 @@ export async function deconnecterCompte(nom, toast, id) {
   }
 }
 
+export const apiSms = {
+  stats: () => get('/api/admin/sms/stats'),
+};
+
 export const apiJournal = {
   liste: (jours = 30, source = '') => get(`/api/admin/journal?jours=${jours}${source ? `&source=${source}` : ''}`),
 };
