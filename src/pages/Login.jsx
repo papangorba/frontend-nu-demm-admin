@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, ShieldCheck, Zap, Activity, MapPinned, Bell } from 'lucide-react';
 import { apiAuth, setBaseUrl, getBaseUrl } from '../services/api';
@@ -9,6 +9,13 @@ const ECLAIR_1 = 'M330 -10 L318 38 L338 44 L300 112 L322 118 L276 196 L292 150 L
 const ECLAIR_2 = 'M392 30 L384 62 L396 66 L372 112 L384 82 L374 78 Z';
 
 /** Panneau décoratif : dégradé violet, halo, éclairs qui flashent, route et voiture jaune */
+/** Message laissé par la session précédente (voir Auth.logout) : lu une seule fois */
+const FINS_SESSION = {
+  expiree: 'Votre session a expiré. Reconnectez-vous pour continuer.',
+  fermee: 'Votre session a été fermée par un administrateur. Reconnectez-vous.',
+};
+const lireFinSession = () => FINS_SESSION[sessionStorage.getItem('nd2_fin_session')] || '';
+
 function PanneauOrage() {
   return (
     <div className="lg-orage" aria-hidden="true">
@@ -36,6 +43,8 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  const [finSession] = useState(lireFinSession);
+  useEffect(() => { sessionStorage.removeItem('nd2_fin_session'); }, []);
   const [voir, setVoir] = useState(false);
   const [showBase, setShowBase] = useState(false);
   const [baseUrl, setBaseUrlState] = useState(getBaseUrl());
@@ -125,6 +134,11 @@ export default function LoginPage() {
               </span>
             </label>
 
+            {finSession && !err && (
+              <div className="nd-alert nd-alert-warn" role="status">
+                <span>🔒</span> {finSession}
+              </div>
+            )}
             {err && (
               <div className="nd-alert nd-alert-danger">
                 <span>⚠</span> {err}

@@ -60,7 +60,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const interval = setInterval(() => {
-      if (Auth.isTokenExpired() && Auth.token()) { Auth.logout(); }
+      if (Auth.isTokenExpired() && Auth.token()) { Auth.logout('expiree'); }
     }, 60000);
     return () => clearInterval(interval);
   }, []);

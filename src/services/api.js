@@ -83,9 +83,11 @@ export const Auth = {
     localStorage.setItem(this.K_TOKEN, token);
     localStorage.setItem(this.K_USER, JSON.stringify(user));
   },
-  logout() {
+  /** raison : 'expiree' (session finie) ou 'fermee' (fermée à distance) → message sur la page de connexion */
+  logout(raison) {
     localStorage.removeItem(this.K_TOKEN);
     localStorage.removeItem(this.K_USER);
+    if (raison) sessionStorage.setItem('nd2_fin_session', raison);
     window.location.href = '/login';
   },
   PERMS: {
@@ -120,7 +122,7 @@ async function http(method, url, body) {
   const isLogin = url.includes('/login');
   // Connexion : on ignore toute ancienne session restée dans le navigateur
   const token = isLogin ? null : Auth.token();
-  if (token && Auth.isTokenExpired()) { Auth.logout(); return; }
+  if (token && Auth.isTokenExpired()) { Auth.logout('expiree'); return; }
   const opts = {
     method,
     headers: {
@@ -135,7 +137,7 @@ async function http(method, url, body) {
   // 401 sur une requête authentifiée = session expirée → déconnexion.
   // 401 sans jeton (connexion) = mauvais identifiants → on affiche l'erreur.
   // (Avant : la page se rechargeait sans message, « rien ne se passait ».)
-  if (r.status === 401 && token && !isLogin) { Auth.logout(); return; }
+  if (r.status === 401 && token && !isLogin) { Auth.logout(r.headers.get('X-Session-Fermee') ? 'fermee' : 'expiree'); return; }
   if (r.status === 403 && !isLogin) throw new Error('Accès refusé (403)');
   const text = await r.text();
   let d = {};
@@ -524,6 +526,10 @@ export const Audit = {
   },
 };
 localStorage.removeItem('nd2_audit'); // ancien journal gardé dans le navigateur (remplacé par le serveur)
+
+export const apiSession = {
+  prolonger: () => post('/api/admin/session/prolonger', {}),
+};
 
 export const apiJournal = {
   liste: (jours = 30, source = '') => get(`/api/admin/journal?jours=${jours}${source ? `&source=${source}` : ''}`),

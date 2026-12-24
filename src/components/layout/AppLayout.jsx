@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
+import AlerteSession from './AlerteSession';
 import { Spinner } from '../ui';
 import { BandeauSos } from '../../pages/AlertesSos';
 import { ThemeProvider, useAuth } from '../../context/AppContext';
@@ -24,6 +25,7 @@ export default function AppLayout() {
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
         <div className={`nd-main${collapsed ? ' collapsed' : ''}`}>
           <Topbar onMenuClick={() => setCollapsed(c => !c)} />
+          <AlerteSession />
           <BandeauSos />
           <div className="nd-content">
             {/* Chaque page arrive floue puis devient nette, ses blocs l'un après l'autre (comme dans les apps) */}
