@@ -136,7 +136,7 @@ async function http(method, url, body) {
   // 401 sans jeton (connexion) = mauvais identifiants → on affiche l'erreur.
   // (Avant : la page se rechargeait sans message, « rien ne se passait ».)
   if (r.status === 401 && token && !isLogin) { Auth.logout(); return; }
-  if (r.status === 403) throw new Error('Accès refusé (403)');
+  if (r.status === 403 && !isLogin) throw new Error('Accès refusé (403)');
   const text = await r.text();
   let d = {};
   try { d = text ? JSON.parse(text) : {}; } catch {}
@@ -508,17 +508,25 @@ export const apiNotifs = {
   markAllRead: (uid, t) => put(EP.NOTIFS_READ_ALL(uid, t), {}),
 };
 
-// ─── Audit Log (localStorage) ────────────────────────────────
+// ─── Journal d'audit (sur le serveur) ───────────────────────────
+// Audit.log envoie l'action au serveur sans attendre ni bloquer la page (l'auteur, la date, l'appareil
+// et l'adresse IP sont relevés par le serveur). Le serveur note aussi, de lui-même, chaque modification
+// et chaque connexion. Rien ne peut être effacé depuis l'admin.
 export const Audit = {
-  KEY: 'nd2_audit',
   log(action, details) {
-    const logs = this.all();
-    const user = Auth.user();
-    logs.unshift({ id: Date.now(), action, details, admin: user?.name||user?.email||'Admin', role: user?.role||'—', at: new Date().toISOString() });
-    localStorage.setItem(this.KEY, JSON.stringify(logs.slice(0, 500)));
+    const token = Auth.token();
+    if (!token || Auth.isTokenExpired()) return;
+    fetch(getBase() + '/api/admin/journal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action, details: details == null ? '' : String(details).slice(0, 1000) }),
+    }).catch(() => {});
   },
-  all()   { try { return JSON.parse(localStorage.getItem(this.KEY)||'[]'); } catch { return []; } },
-  clear() { localStorage.removeItem(this.KEY); },
+};
+localStorage.removeItem('nd2_audit'); // ancien journal gardé dans le navigateur (remplacé par le serveur)
+
+export const apiJournal = {
+  liste: (jours = 30, source = '') => get(`/api/admin/journal?jours=${jours}${source ? `&source=${source}` : ''}`),
 };
 
 // ─── UI helpers ───────────────────────────────────────────────

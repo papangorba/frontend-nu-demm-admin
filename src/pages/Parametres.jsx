@@ -272,7 +272,6 @@ export default function Parametres() {
             <button className="nd-btn nd-btn-outline" onClick={() => { setBaseUrl(baseUrl.trim()); Audit.log('UPDATE_SETTINGS', 'URL du serveur modifiée'); toast('Adresse enregistrée sur cet ordinateur', 'success'); }}>Enregistrer</button>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
-            <button className="nd-btn nd-btn-outline" onClick={() => { if (window.confirm("Effacer le journal d'audit de cet ordinateur ?")) { Audit.clear(); toast('Journal effacé', 'success'); } }}>🗑 Effacer l'audit local</button>
             <button className="nd-btn nd-btn-outline" style={{ color: 'var(--nd-primary)', borderColor: 'var(--nd-primary)' }}
               onClick={() => { ['nd2_token', 'nd2_user', 'nd2_base_url', 'nd2_audit'].forEach(k => localStorage.removeItem(k)); window.location.reload(); }}>⚠ Vider le cache (déconnexion)</button>
           </div>

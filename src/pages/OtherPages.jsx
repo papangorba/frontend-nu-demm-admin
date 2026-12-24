@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   apiLivraisons,
-  apiNotifs, apiUsers, fmtDate, fmtDT, Audit, Auth, ROLE_MAP
+  apiNotifs, apiUsers, apiJournal, fmtDate, fmtDT, Audit, Auth, ROLE_MAP
 } from '../services/api';
 import {
   StatusBadge, RoleBadge, Avatar, MiniCard, Modal,
@@ -363,195 +363,170 @@ export function Admins() {
   );
 }
 
-// ─── AUDIT LOG ──────────────────────────────────────────────────
-// Calqué fidèlement sur journal.png : header info, filtres search+select×3, tableau DATE/UTILISATEUR/ACTION/MODULE/DÉTAILS/IP/STATUT
-const ACTION_COLORS = {
-  CREATE:'var(--nd-blue)', UPDATE:'var(--nd-amber)', DELETE:'var(--nd-primary)',
-  LOGIN:'var(--nd-green)', VIEW:'var(--nd-teal)', DASHBOARD:'var(--nd-purple)'
+// ─── JOURNAL D'AUDIT ────────────────────────────────────────────────
+// Gardé sur le serveur (table journal_admin) : lecture seule, rien ne peut être effacé depuis l'admin.
+// Trois sources : modifications notées automatiquement par le serveur, actions notées par l'admin web,
+// connexions (réussies, ratées, bloquées) avec la date, l'appareil et l'adresse IP.
+const SOURCES_JOURNAL = [
+  ['', 'Tout'],
+  ['AUTO', 'Modifications'],
+  ['ADMIN', 'Actions'],
+  ['CONNEXION', 'Connexions'],
+];
+const ACTIONS_JOURNAL = {
+  CONNEXION: ['Connexion', 'var(--nd-green)'],
+  CONNEXION_ECHOUEE: ['Connexion ratée', 'var(--nd-amber)'],
+  CONNEXION_BLOQUEE: ['Connexion bloquée', 'var(--nd-primary)'],
+  CONNEXION_REFUSEE: ['Connexion refusée', 'var(--nd-primary)'],
+  CREATION: ['Création', 'var(--nd-blue)'],
+  MODIFICATION: ['Modification', 'var(--nd-amber)'],
+  SUPPRESSION: ['Suppression', 'var(--nd-primary)'],
 };
-const getActionColor = action => ACTION_COLORS[(action||'').split('_')[0]] || 'var(--nd-text-dim)';
+const libelleAction = a => ACTIONS_JOURNAL[a]?.[0] || (a || '—').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+const couleurAction = a => ACTIONS_JOURNAL[a]?.[1] || 'var(--nd-teal)';
+
+/** « Chrome sur Windows », « Safari sur iPhone »… à partir de l'en-tête User-Agent */
+export function appareilLisible(ua) {
+  if (!ua) return '—';
+  const nav = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|python|okhttp|Dart/i.test(ua) ? 'Programme' : 'Navigateur';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+    : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${nav} sur ${os}` : nav;
+}
+
+const DATES_JOURNAL = [['QUAND', 'Date', l => l.quand]];
+const CSV_JOURNAL = {
+  nom: 'journal-audit',
+  colonnes: [
+    ['Date', l => fmtDT(l.quand)], ['Admin', l => l.adminNom || ''], ['Email', l => l.adminEmail || ''],
+    ['Rôle', l => l.role || ''], ['Type', l => l.source], ['Action', l => libelleAction(l.action)],
+    ['Détails', l => l.details || ''], ['Résultat', l => l.statut ?? ''], ['Adresse IP', l => l.ip || ''],
+    ['Appareil', l => appareilLisible(l.appareil)],
+  ],
+};
 
 export function AuditLog() {
   const [logs, setLogs] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState('');
+  const [jours, setJours] = useState(30);
+  const [source, setSource] = useState('');
   const [search, setSearch] = useState('');
-  const [filterAction, setFilterAction] = useState('');
-  const [filterModule, setFilterModule] = useState('');
-  const [filterStatut, setFilterStatut] = useState('');
+  const [resultat, setResultat] = useState('');
 
-  const load = () => setLogs(Audit.all());
-  useAuChargement(load);
-
-  const filtered = useMemo(() => logs.filter(l => {
-    const q = search.toLowerCase();
-    const mQ = !q || (l.action||'').toLowerCase().includes(q)||(l.details||'').toLowerCase().includes(q)||(l.admin||'').toLowerCase().includes(q);
-    const mA = !filterAction || (l.action||'').startsWith(filterAction);
-    const mM = !filterModule || (l.details||'').toLowerCase().includes(filterModule.toLowerCase());
-    const mS = !filterStatut || filterStatut === 'success';
-    return mQ && mA && mM && mS;
-  }), [logs, search, filterAction, filterModule, filterStatut]);
-
-  const clear = () => {
-    if (!window.confirm('Effacer tout le journal ?')) return;
-    Audit.clear(); load();
+  const load = async () => {
+    setChargement(true); setErreur('');
+    try { setLogs(await apiJournal.liste(jours) || []); }
+    catch (e) { setErreur(e.message); }
+    finally { setChargement(false); }
   };
+  useEffect(() => { load(); }, [jours]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return logs.filter(l => {
+      if (source && l.source !== source) return false;
+      if (resultat === 'OK' && !(l.statut == null || l.statut < 400)) return false;
+      if (resultat === 'ECHEC' && !(l.statut >= 400)) return false;
+      if (!q) return true;
+      return [l.adminNom, l.adminEmail, l.action, libelleAction(l.action), l.details, l.ip, l.role]
+        .some(v => (v || '').toString().toLowerCase().includes(q));
+    });
+  }, [logs, source, search, resultat]);
+  const { lignes: tries, barre: barreTri } = useTriPeriode(filtered, { cle: 'journal', dates: DATES_JOURNAL, csv: CSV_JOURNAL });
+  const { visibles, barre: barrePages } = usePagination(tries);
+
+  const compte = s => logs.filter(l => l.source === s).length;
+  const ratees = logs.filter(l => l.action === 'CONNEXION_ECHOUEE' || l.action === 'CONNEXION_BLOQUEE').length;
 
   return (
     <div className="fade-in">
-      {/* En-tête page */}
       <div className="nd-page-header">
         <div className="nd-page-header-left">
-          <h1>Journal d'Audit</h1>
-          <p>Consulter l'historique des actions et modifications dans le système</p>
+          <h1>Journal d'audit</h1>
+          <p>Qui a fait quoi, quand et depuis quel appareil — gardé sur le serveur, impossible à effacer</p>
         </div>
         <div className="nd-page-header-actions">
+          <select className="nd-input nd-select" style={{ width: 170 }} value={jours} aria-label="Durée chargée"
+            onChange={e => setJours(Number(e.target.value))}>
+            <option value={7}>7 derniers jours</option>
+            <option value={30}>30 derniers jours</option>
+            <option value={90}>3 derniers mois</option>
+            <option value={365}>12 derniers mois</option>
+            <option value={3650}>Tout</option>
+          </select>
           <button className="nd-btn nd-btn-outline" onClick={load}>↺ Actualiser</button>
-          {logs.length > 0 && (
-            <button className="nd-btn nd-btn-outline" style={{color:'var(--nd-primary)',borderColor:'var(--nd-primary)'}} onClick={clear}>
-              🗑 Effacer
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Bannière info — comme dans journal.png */}
-      <div className="nd-card" style={{marginBottom:20}}>
-        <div className="nd-card-body" style={{display:'flex',alignItems:'center',gap:14,padding:'14px 20px'}}>
-          <div style={{
-            width:42, height:42, borderRadius:10,
-            background:'rgba(34,197,94,.12)', display:'flex',
-            alignItems:'center', justifyContent:'center', fontSize:20, flexShrink:0
-          }}>📄</div>
-          <div>
-            <div style={{fontWeight:700,fontSize:14}}>Historique des activités</div>
-            <div style={{fontSize:12,color:'var(--nd-text-muted)',marginTop:2}}>
-              Traçabilité complète des opérations effectuées par les utilisateurs
-            </div>
-          </div>
-        </div>
+      <div className="nd-mini-stats nd-mini-stats-5" style={{ marginBottom: 22 }}>
+        <MiniCard color="var(--nd-amber)" value={compte('AUTO')} label="Modifications" />
+        <MiniCard color="var(--nd-teal)" value={compte('ADMIN')} label="Actions notées" />
+        <MiniCard color="var(--nd-green)" value={compte('CONNEXION')} label="Connexions" />
+        <MiniCard color="var(--nd-primary)" value={ratees} label="Connexions ratées ou bloquées" />
       </div>
 
-      {/* Tableau principal */}
       <div className="nd-card">
-        {/* Header avec titre + boutons */}
-        <div className="nd-card-header" style={{flexWrap:'wrap',gap:10}}>
-          <div>
-            <div className="nd-card-title">Journal d'Audit</div>
-            <div style={{fontSize:12,color:'var(--nd-text-muted)',marginTop:2}}>
-              Historique des actions et événements du système
+        <div className="nd-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {SOURCES_JOURNAL.map(([v, l]) => (
+              <button key={v} className={`nd-btn nd-btn-sm ${source === v ? 'nd-btn-primary' : 'nd-btn-outline'}`} onClick={() => setSource(v)}>{l}</button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flex: 1, minWidth: 240, justifyContent: 'flex-end' }}>
+            <div className="nd-search-box" style={{ flex: 1, maxWidth: 360 }}>
+              <span>🔍</span>
+              <input placeholder="Admin, action, détails, adresse IP…" value={search} onChange={e => setSearch(e.target.value)} />
             </div>
-          </div>
-          <div style={{display:'flex',gap:8}}>
-            <button className="nd-btn nd-btn-outline nd-btn-sm">⊞ Filtres Avancés</button>
-            <button className="nd-btn nd-btn-outline nd-btn-sm" onClick={load}>↺ Actualiser</button>
-            <button className="nd-btn nd-btn-outline nd-btn-sm">⬇ Exporter</button>
+            <select className="nd-input nd-select" style={{ width: 150 }} value={resultat} aria-label="Résultat"
+              onChange={e => setResultat(e.target.value)}>
+              <option value="">Tous résultats</option>
+              <option value="OK">Réussis</option>
+              <option value="ECHEC">Refusés / erreurs</option>
+            </select>
           </div>
         </div>
+        {barreTri}
 
-        {/* Filtres — exactement comme journal.png */}
-        <div style={{
-          padding:'14px 20px', borderBottom:'1px solid var(--nd-border)',
-          display:'flex', gap:10, flexWrap:'wrap', alignItems:'center'
-        }}>
-          <div className="nd-search-box" style={{flex:1,minWidth:200}}>
-            <span>🔍</span>
-            <input
-              placeholder="Rechercher par utilisateur, action, détails..."
-              value={search} onChange={e=>setSearch(e.target.value)}
-            />
-          </div>
-          <select className="nd-input nd-select" style={{width:130}}
-            value={filterAction} onChange={e=>setFilterAction(e.target.value)}>
-            <option value="">Tous</option>
-            <option value="CREATE">CREATE</option>
-            <option value="UPDATE">UPDATE</option>
-            <option value="DELETE">DELETE</option>
-            <option value="LOGIN">LOGIN</option>
-            <option value="VIEW">VIEW</option>
-          </select>
-          <select className="nd-input nd-select" style={{width:130}}
-            value={filterModule} onChange={e=>setFilterModule(e.target.value)}>
-            <option value="">Tous</option>
-            <option value="Système">Système</option>
-            <option value="Chauffeur">Chauffeurs</option>
-            <option value="Client">Clients</option>
-            <option value="Commande">Commandes</option>
-          </select>
-          <select className="nd-input nd-select" style={{width:130}}
-            value={filterStatut} onChange={e=>setFilterStatut(e.target.value)}>
-            <option value="">Tous statuts</option>
-            <option value="success">Succès</option>
-          </select>
-        </div>
-
-        {/* Tableau — colonnes: DATE/HEURE · UTILISATEUR · ACTION · MODULE · DÉTAILS · ADRESSE IP · STATUT */}
+        {erreur && <div className="nd-alert nd-alert-danger" style={{ margin: 16 }}>⚠ {erreur}</div>}
         <div className="nd-table-wrap">
           <table className="nd-table">
             <thead>
-              <tr>
-                <th>DATE / HEURE</th>
-                <th>UTILISATEUR</th>
-                <th>ACTION</th>
-                <th>MODULE</th>
-                <th>DÉTAILS</th>
-                <th>ADRESSE IP</th>
-                <th>STATUT</th>
-              </tr>
+              <tr><th>Date / heure</th><th>Admin</th><th>Action</th><th>Détails</th><th>Appareil</th><th>Adresse IP</th><th>Résultat</th></tr>
             </thead>
             <tbody>
-              {!filtered.length ? (
-                <tr><td colSpan={7} style={{textAlign:'center',padding:30,color:'var(--nd-text-dim)'}}>
-                  {logs.length===0 ? "Aucune entrée d'audit. Les actions effectuées apparaîtront ici." : 'Aucun résultat pour ces filtres.'}
+              {chargement ? <LoadingRow cols={7} /> : !visibles.length ? (
+                <tr><td colSpan={7} style={{ textAlign: 'center', padding: 30, color: 'var(--nd-text-dim)' }}>
+                  {logs.length === 0 ? 'Aucune entrée sur cette durée.' : 'Aucun résultat pour ces filtres.'}
                 </td></tr>
-              ) : filtered.map(l => (
+              ) : visibles.map(l => (
                 <tr key={l.id}>
-                  <td>
-                    <div style={{fontSize:12,fontWeight:500}}>{fmtDate(l.at)}</div>
-                    <div style={{fontSize:11,color:'var(--nd-text-dim)'}}>{l.at ? new Date(l.at).toLocaleTimeString('fr-FR') : '—'}</div>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>{fmtDate(l.quand)}</div>
+                    <div style={{ fontSize: 11, color: 'var(--nd-text-dim)' }}>{l.quand ? new Date(l.quand).toLocaleTimeString('fr-FR') : '—'}</div>
                   </td>
                   <td>
-                    <div style={{display:'flex',alignItems:'center',gap:8}}>
-                      <div style={{
-                        width:30, height:30, borderRadius:'50%',
-                        background:'var(--nd-green)', color:'#fff',
-                        display:'flex',alignItems:'center',justifyContent:'center',
-                        fontWeight:700, fontSize:12, flexShrink:0
-                      }}>
-                        {(l.admin||'A')[0].toUpperCase()}
-                      </div>
-                      <span style={{fontSize:13}}>{l.admin||'—'}</span>
+                    <div style={{ fontSize: 13, fontWeight: 500 }}>{l.adminNom || l.adminEmail || '—'}</div>
+                    <div style={{ fontSize: 11, color: 'var(--nd-text-dim)' }}>
+                      {l.adminNom ? l.adminEmail : (l.adminEmail ? 'compte inconnu ou non admin' : '')}{l.role ? ` · ${ROLE_MAP[l.role]?.label || l.role}` : ''}
                     </div>
                   </td>
+                  <td><span style={{ color: couleurAction(l.action), fontWeight: 600, fontSize: 12 }}>{libelleAction(l.action)}</span></td>
+                  <td style={{ maxWidth: 360 }}><small style={{ color: 'var(--nd-text-muted)', wordBreak: 'break-word' }}>{l.details || '—'}</small></td>
+                  <td><small title={l.appareil || ''}>{appareilLisible(l.appareil)}</small></td>
+                  <td><small style={{ fontFamily: 'monospace' }}>{l.ip || '—'}</small></td>
                   <td>
-                    <span style={{color:getActionColor(l.action),fontWeight:600,fontSize:12}}>
-                      {(l.action||'—').split('_')[0]}
-                    </span>
-                  </td>
-                  <td><small style={{color:'var(--nd-text-muted)'}}>
-                    {(l.details||'').includes('Trajet') ? 'Trajets' :
-                     (l.details||'').includes('Admin') ? 'Admins' :
-                     (l.details||'').includes('Chauffeur') ? 'Chauffeurs' :
-                     (l.details||'').includes('Client') ? 'Clients' :
-                     (l.details||'').includes('Commande') ? 'Commandes' : 'Système'}
-                  </small></td>
-                  <td style={{maxWidth:220,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                    <small>{l.details||'—'}</small>
-                  </td>
-                  <td>
-                    <span style={{fontSize:12,color:'var(--nd-text-muted)'}}>🌐 0.0.0.0</span>
-                  </td>
-                  <td>
-                    <span style={{
-                      display:'inline-flex',alignItems:'center',gap:5,
-                      padding:'3px 9px',borderRadius:20,
-                      fontSize:11,fontWeight:600,
-                      background:'rgba(34,197,94,.12)',color:'var(--nd-green)'
-                    }}>✓ Succès</span>
+                    {l.statut == null || l.statut < 400
+                      ? <span style={{ color: 'var(--nd-green)', fontWeight: 600, fontSize: 12 }}>✓ {l.statut || 'OK'}</span>
+                      : <span style={{ color: 'var(--nd-primary)', fontWeight: 600, fontSize: 12 }}>✕ {l.statut}</span>}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {barrePages}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, ShieldCheck, Zap, Activity, MapPinned, Bell } from 'lucide-react';
-import { apiAuth, setBaseUrl, getBaseUrl, Audit } from '../services/api';
+import { apiAuth, setBaseUrl, getBaseUrl } from '../services/api';
 import { useAuth, useToast } from '../context/AppContext';
 
 /** Éclair en zigzag (mêmes formes que dans les apps mobiles) */
@@ -55,7 +55,6 @@ export default function LoginPage() {
         ...(res.flotteId ? { flotteId: res.flotteId, flotteNom: res.flotteNom } : {}) };
       if (!token) throw new Error('Token non reçu du serveur');
       login(token, user);
-      Audit.log('LOGIN', `Connexion admin: ${form.email}`);
       toast('Connexion réussie ! Bienvenue 👋', 'success');
       nav(user.role === 'GESTIONNAIRE_FLOTTE' ? '/mon-entreprise' : '/');
     } catch (e) {
